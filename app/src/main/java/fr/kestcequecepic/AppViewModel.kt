@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import fr.kestcequecepic.core.BaroAltitude
 import fr.kestcequecepic.core.DeviceOrientation
 import fr.kestcequecepic.core.GeoMath
+import fr.kestcequecepic.core.HorizonComputer
 import fr.kestcequecepic.core.LocationTracker
 import fr.kestcequecepic.core.OrientationAngles
 import fr.kestcequecepic.core.Position
@@ -28,6 +29,7 @@ import fr.kestcequecepic.data.Peak
 import fr.kestcequecepic.data.PeakSight
 import fr.kestcequecepic.data.PeakSource
 import fr.kestcequecepic.data.AppVersion
+import fr.kestcequecepic.data.TerrainSource
 import fr.kestcequecepic.data.normalizeName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -37,6 +39,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
@@ -69,6 +72,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val orientationSensor = DeviceOrientation(app)
     private val tracker = LocationTracker(app)
     private val baro = BaroAltitude(app)
+    private val terrain = TerrainSource(app)
+
+    /** Vrai si le pack terrain (silhouettes) est embarqué dans cet APK. */
+    val terrainAvailable: Boolean
+        get() = terrain.isAvailable()
 
     // --- Version installée & détection de mise à jour (hors-ligne) ---
 
@@ -335,9 +343,42 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // --- Sommets visibles (importance : altitude d'abord, proximité ensuite) ---
 
+    /**
+     * Horizon terrain (radians par azimut 0,5°) : recalculé uniquement quand
+     * l'utilisateur se déplace vraiment (~100 m) — jamais à chaque fix ni à
+     * chaque variation barométrique. Null tant que non calculé / pack absent.
+     */
+    val horizon: StateFlow<FloatArray?> = position
+        .map { pos ->
+            pos?.let {
+                // clé de déduplication : position arrondie à ~0.0005° (~50 m)
+                Triple(
+                    Math.round(it.latDeg * 2000.0),
+                    Math.round(it.lonDeg * 2000.0),
+                    Math.round(it.altM / 10.0).toLong(),
+                ) to it
+            }
+        }
+        .distinctUntilChanged { old, new -> old?.first == new?.first }
+        .map { keyed ->
+            val pos = keyed?.second
+            if (pos == null || !terrain.isAvailable()) {
+                null
+            } else {
+                HorizonComputer.compute(
+                    sampler = { lat, lon -> terrain.elevationAt(lat, lon) },
+                    obsLatDeg = pos.latDeg,
+                    obsLonDeg = pos.lonDeg,
+                    obsAltM = pos.altM,
+                )
+            }
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(10_000), null)
+
     val sights: StateFlow<List<PeakSight>> =
-        combine(position, settings, favorites, dataSource) { pos, s, favs, ds ->
-            computeSights(pos, s, favs, ds)
+        combine(position, settings, favorites, dataSource, horizon) { pos, s, favs, ds, hz ->
+            computeSights(pos, s, favs, ds, hz)
         }
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(10_000), emptyList())
@@ -347,24 +388,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         settings: AppSettings,
         favorites: List<FavPoint>,
         ds: DataSource,
+        horizon: FloatArray?,
     ): List<PeakSight> {
         if (pos == null) return emptyList()
         // Pendant la preparation de la base, pas d'etiquettes — l'etat est
         // affiche dans la barre de statut.
         if (ds == DataSource.PREPARING_EUROPE) return emptyList()
 
+        fun occlusionOf(azDeg: Double, elDeg: Double): Boolean {
+            // Marge de 0,12° pour la resolution du modele et l'interpolation.
+            return horizon != null &&
+                elDeg < Math.toDegrees(HorizonComputer.angleAt(horizon, azDeg).toDouble()) - 0.12
+        }
+
         // Sommets + favoris/waypoints, angles precalcules une fois par position.
         val nameLang = settings.nameLanguage
         val pool = peakSourceOrCreate()
             .peaksWithin(pos.latDeg, pos.lonDeg, RADIUS_KM)
-            .map { it.toSight(pos, MarkerKind.PEAK, nameLang) } +
+            .map { p ->
+                p.toSight(pos, MarkerKind.PEAK, nameLang)
+                    .let { it.copy(occluded = occlusionOf(it.azDeg, it.elDeg)) }
+            } +
             favorites.mapNotNull { fav ->
                 val within = run {
                     val dx = (fav.lonDeg - pos.lonDeg) * 111.32 * Math.cos(Math.toRadians(pos.latDeg))
                     val dy = (fav.latDeg - pos.latDeg) * 111.32
                     dx * dx + dy * dy <= RADIUS_KM * RADIUS_KM
                 }
-                if (!within) null else fav.toSight(pos, nameLang)
+                if (!within) return@mapNotNull null
+                fav.toSight(pos, nameLang)
+                    .let { it.copy(occluded = occlusionOf(it.azDeg, it.elDeg)) }
             }
 
         // Selection : tout ce qui est proche + les plus hauts sommets au loin.

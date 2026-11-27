@@ -9,6 +9,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
@@ -18,6 +19,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import fr.kestcequecepic.core.HorizonComputer
 import fr.kestcequecepic.core.OrientationAngles
 import fr.kestcequecepic.core.wrap180
 import fr.kestcequecepic.data.MarkerKind
@@ -188,8 +190,9 @@ fun peakAt(
 }
 
 /**
- * Superposition AR : ruban de boussole, ligne d'horizon, etiquettes de
- * sommets, reticule central. La detection de tape vit dans CameraScreen.
+ * Superposition AR : ruban de boussole, ligne d'horizon, silhouette du
+ * terrain (M2), etiquettes de sommets, reticule central. Les sommets
+ * masques par le relief sont estompes.
  */
 @Composable
 fun PeakOverlay(
@@ -197,6 +200,7 @@ fun PeakOverlay(
     sights: List<PeakSight>,
     textMeasurer: TextMeasurer,
     metrics: OverlayMetrics,
+    horizon: FloatArray? = null,
     modifier: Modifier = Modifier,
 ) {
     Canvas(modifier = modifier.fillMaxSize()) {
@@ -260,11 +264,41 @@ fun PeakOverlay(
             az += 15.0
         }
 
+        // --- Silhouette du terrain (M2) : profil d'horizon réel ---
+        horizon?.let { hz ->
+            val path = Path()
+            var started = false
+            var x = 0f
+            val step = 6f
+            while (x <= w) {
+                val azHere = centerAz + ((x - w / 2f) / pxPerDeg.toDouble())
+                val el = HorizonComputer.angleAt(hz, azHere).toDouble()
+                val y = h / 2f - (el - centerEl).toFloat() * pxPerDeg
+                if (!started) {
+                    path.moveTo(x, y)
+                    started = true
+                } else {
+                    path.lineTo(x, y)
+                }
+                x += step
+            }
+            drawPath(
+                path = path,
+                color = Color.White.copy(alpha = 0.30f),
+                style = Stroke(width = 1.2.dp.toPx()),
+            )
+        }
+
         // --- Sommets (positions partagees avec le test de tap) ---
         val items = layoutPeaks(w, h, centerAz, centerEl, sights, textMeasurer, m)
         for (item in items) {
             val (stemColor, dotColor) = when (item.sight.kind) {
-                MarkerKind.PEAK -> Color.White.copy(alpha = 0.9f) to Color(0xFFFFC178)
+                MarkerKind.PEAK ->
+                    if (item.sight.occluded) {
+                        Color(0xFF8A9A97).copy(alpha = 0.45f) to Color(0xFF8A9A97)
+                    } else {
+                        Color.White.copy(alpha = 0.9f) to Color(0xFFFFC178)
+                    }
                 MarkerKind.FAVORITE -> Color(0xFF7FD4A8).copy(alpha = 0.95f) to Color(0xFF7FD4A8)
                 MarkerKind.CUSTOM -> Color(0xFF6EC1FF).copy(alpha = 0.95f) to Color(0xFF6EC1FF)
             }

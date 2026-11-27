@@ -83,13 +83,17 @@ fun AboutScreen(onBack: () -> Unit) {
                     "entièrement hors-ligne sur votre appareil.",
             )
 
-            SectionTitle("Sources des données")
+            SectionTitle("Sources et crédits")
             Body(
-                "Cette version contient un jeu de démonstration d'une soixantaine de sommets " +
-                    "européens emblématiques (positions approchées). À venir : la base complète " +
-                    "des sommets d'Europe issue d'OpenStreetMap (© Les contributeurs " +
-                    "OpenStreetMap sous licence ODbL) et le modèle de terrain Copernicus DEM " +
-                    "(« Contains modified Copernicus data »), tous deux embarqués dans l'app.",
+                "Base des sommets d'Europe embarquée : © Les contributeurs OpenStreetMap, " +
+                    "licence ODbL — attribués ici et sur chaque photo prise depuis l'app.",
+            )
+            Body(
+                "Modèle de terrain (silhouettes d'horizon) : SRTM et GMTED2010 — " +
+                    "données du domaine public (tuiles Terrarium, Amazon Web Services Open Data).",
+            )
+            Body(
+                "Modèle magnétique mondial WMM2025 : coefficients NOAA/NCEI, domaine public.",
             )
 
             SectionTitle("Boussole imprécise ?")

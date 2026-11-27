@@ -92,6 +92,12 @@ fun PeakDetailSheet(
             DetailRow("Distance à vol d'oiseau", "%.1f km".format(sight.groundDistKm))
             DetailRow("Azimut", "%.0f° (%s)".format(sight.azDeg, octant(sight.azDeg)))
             DetailRow("Élévation angulaire", "%+.1f°".format(sight.elDeg))
+            if (sight.occluded) {
+                DetailRow(
+                    "Relief",
+                    "masqué derrière une crête — pas visible depuis ici",
+                )
+            }
             cameraAzDeg?.let { camAz ->
                 val delta = wrap180(sight.azDeg - camAz)
                 val direction = when {

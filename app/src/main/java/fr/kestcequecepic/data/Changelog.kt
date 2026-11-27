@@ -29,6 +29,25 @@ object Changelog {
 
     val versions: List<AppVersion> = listOf(
         AppVersion(
+            versionCode = 4,
+            versionName = "0.3.0",
+            date = "27 nov. 2026",
+            headline = "Silhouettes de terrain et sommets cachés",
+            improvements = listOf(
+                "Silhouette du relief réel dessinée dans la vue caméra : le modèle " +
+                    "de terrain (SRTM / GMTED2010, domaine public, ~460 m/pixel) est " +
+                    "embarqué dans l'APK",
+                "Les sommets masqués derrière une crête sont grisés et signalés " +
+                    "(« masqué derrière une crête ») dans la vue, la liste et la fiche",
+                "Les photos prises depuis l'app incluent désormais la silhouette du terrain",
+                "Horizon marin correct : courbure terrestre et réfraction standard prises en compte",
+                "Calcul d'horizon optimisé : recalculé seulement quand vous vous déplacez " +
+                    "vraiment (~100 m), jamais à chaque image",
+                "18 tests unitaires — dont la physique de l'horizon, qui a corrigé deux " +
+                    "vrais bugs avant embarquement (radians/degrés, niveau de la mer ignoré)",
+            ),
+        ),
+        AppVersion(
             versionCode = 3,
             versionName = "0.2.0",
             date = "27 nov. 2026",

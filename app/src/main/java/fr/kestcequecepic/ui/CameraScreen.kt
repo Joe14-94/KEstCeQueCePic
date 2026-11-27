@@ -131,6 +131,7 @@ fun CameraScreen(
 
     val angles by vm.angles.collectAsStateWithLifecycle()
     val sights by vm.sights.collectAsStateWithLifecycle()
+    val horizon by vm.horizon.collectAsStateWithLifecycle()
     val position by vm.position.collectAsStateWithLifecycle()
     val declination by vm.declinationDeg.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -223,6 +224,7 @@ fun CameraScreen(
         val snapFov = effectiveHfovDeg
         val snapW = screenSize.width.toFloat()
         val snapH = screenSize.height.toFloat()
+        val snapHorizon = horizon
         capture.takePicture(
             ContextCompat.getMainExecutor(context),
             object : ImageCapture.OnImageCapturedCallback() {
@@ -241,6 +243,7 @@ fun CameraScreen(
                             hFovDeg = snapFov,
                             sights = snapSights,
                             metrics = overlayMetrics,
+                            horizonAngles = snapHorizon,
                         )
                         withContext(Dispatchers.Main) {
                             Toast.makeText(context, result, Toast.LENGTH_LONG).show()
@@ -301,6 +304,7 @@ fun CameraScreen(
             sights = sights,
             textMeasurer = textMeasurer,
             metrics = overlayMetrics,
+            horizon = horizon,
         )
         StatusOverlay(
             position = position,

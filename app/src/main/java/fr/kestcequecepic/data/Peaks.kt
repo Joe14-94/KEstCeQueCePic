@@ -35,6 +35,8 @@ data class PeakSight(
     val kind: MarkerKind = MarkerKind.PEAK,
     /** Nom affiché selon la préférence de langue (local ou français). */
     val displayName: String = peak.name,
+    /** Vrai si le sommet est masqué derrière une crête (calcul d'horizon). */
+    val occluded: Boolean = false,
 )
 
 /**

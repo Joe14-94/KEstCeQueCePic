@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import fr.kestcequecepic.core.OrientationAngles
+import fr.kestcequecepic.core.HorizonComputer
 import fr.kestcequecepic.core.wrap180
 import fr.kestcequecepic.core.wrap360
 import fr.kestcequecepic.data.MarkerKind
@@ -53,6 +54,7 @@ object PhotoSaver {
         hFovDeg: Double,
         sights: List<PeakSight>,
         metrics: OverlayMetrics,
+        horizonAngles: FloatArray? = null,
     ): String {
         // 1. Redressement + plafonnement de resolution en UNE passe :
         //    une capture 108 Mpx non limitee provoquait des copies bitmap
@@ -103,6 +105,7 @@ object PhotoSaver {
             hFovDeg = hFovDeg,
             sights = sights,
             metrics = metrics,
+            horizonAngles = horizonAngles,
         )
         canvas.restore()
 
@@ -156,6 +159,7 @@ object OverlayBitmapRenderer {
         hFovDeg: Double,
         sights: List<PeakSight>,
         metrics: OverlayMetrics,
+        horizonAngles: FloatArray? = null,
     ) {
         if (w <= 0f || h <= 0f) return
         val m = metrics
@@ -210,6 +214,27 @@ object OverlayBitmapRenderer {
             az += 15.0
         }
 
+        // --- Silhouette du terrain (M2) ---
+        if (horizonAngles != null) {
+            val path = android.graphics.Path()
+            var started = false
+            var x = 0f
+            val step = 6f
+            while (x <= w) {
+                val azHere = centerAz + ((x - w / 2f) / pxPerDeg.toDouble())
+                val el = HorizonComputer.angleAt(horizonAngles, azHere).toDouble()
+                val y = h / 2f - (el - centerEl).toFloat() * pxPerDeg
+                if (started) path.lineTo(x, y) else { path.moveTo(x, y); started = true }
+                x += step
+            }
+            val silhouettePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                color = 0x4DFFFFFF.toInt()
+                strokeWidth = w / 600f
+            }
+            canvas.drawPath(path, silhouettePaint)
+        }
+
         // --- Sommets (ordre d'importance fourni par l'appelant) ---
         val occupied = ArrayList<RectF>(sights.size)
         for (sight in sights) {
@@ -232,7 +257,12 @@ object OverlayBitmapRenderer {
             occupied.add(box)
 
             val (stemColor, dotColor) = when (sight.kind) {
-                MarkerKind.PEAK -> 0xE6FFFFFF.toInt() to 0xFFFFC178.toInt()
+                MarkerKind.PEAK ->
+                    if (sight.occluded) {
+                        0x738A9A97.toInt() to 0xFF8A9A97.toInt()
+                    } else {
+                        0xE6FFFFFF.toInt() to 0xFFFFC178.toInt()
+                    }
                 MarkerKind.FAVORITE -> 0xF27FD4A8.toInt() to 0xFF7FD4A8.toInt()
                 MarkerKind.CUSTOM -> 0xF26EC1FF.toInt() to 0xFF6EC1FF.toInt()
             }

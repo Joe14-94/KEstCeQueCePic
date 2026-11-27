@@ -170,7 +170,7 @@ private fun PeakRow(
             )
             if (hasPosition && sight.groundDistKm > 0.0) {
                 Text(
-                    text = subText(sight),
+                    text = subText(sight) + if (sight.occluded) " · masqué" else "",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

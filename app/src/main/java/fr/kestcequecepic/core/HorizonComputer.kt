@@ -1,0 +1,85 @@
+package fr.kestcequecepic.core
+
+import kotlin.math.asin
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sin as sinr
+
+/**
+ * Calcul de l'horizon terrain (M2) : pour chaque azimut, l'angle maximum
+ * du relief visible en tenant compte de la courbure terrestre et de la
+ * réfraction standard (rayon effectif 7/6).
+ *
+ * Forme pure : le terrain est fourni par un échantillonneur
+ * (lat, lon) -> altitude_m — testable unitairement.
+ */
+object HorizonComputer {
+
+    private const val EARTH_R = 6371000.0
+    private const val R_EFF = EARTH_R * 7.0 / 6.0 // réfraction standard
+    private const val AZ_STEP_DEG = 0.5
+    const val AZ_COUNT = 720 // 360 / 0.5
+    private const val D_START = 400.0 // m
+    private const val D_GROWTH = 1.035
+    private const val D_MAX = 300_000.0
+    private const val BEST_INIT = -0.15 // rad (~ -8.6°, sous l'horizon marin)
+
+    /**
+     * @param sampler (lat, lon) -> altitude terrain en mètres
+     * @return angle d'horizon en radians pour AZ_COUNT azimuts (pas de 0,5°).
+     */
+    fun compute(
+        sampler: (Double, Double) -> Int,
+        obsLatDeg: Double,
+        obsLonDeg: Double,
+        obsAltM: Double,
+    ): FloatArray {
+        val horizon = FloatArray(AZ_COUNT)
+        val latRad = Math.toRadians(obsLatDeg)
+        val sinLat = sinr(latRad)
+        val cosLat = cos(latRad)
+
+        for (i in 0 until AZ_COUNT) {
+            val azRad = Math.toRadians(i * AZ_STEP_DEG)
+            val sinAz = sinr(azRad)
+            val cosAz = cos(azRad)
+
+            var best = BEST_INIT
+            var d = D_START
+            while (d <= D_MAX) {
+                val delta = d / EARTH_R
+                val cosDelta = cos(delta)
+                val sinDelta = sinr(delta)
+                // Destination du grand cercle (sphère — précision suffisante à 300 km)
+                val sinLat2 = sinLat * cosDelta + cosLat * sinDelta * cosAz
+                val lat2 = Math.toDegrees(asin(sinLat2)) // DEGRES pour l'echantillonneur
+                val lon2 = obsLonDeg + Math.toDegrees(
+                    atan2(sinAz * sinDelta * cosLat, cosDelta - sinLat * sinLat2),
+                )
+                val h = sampler(lat2, lon2).toDouble()
+                // Altitude 0 (niveau de la mer) est un terrain VALIDE : toujours
+                // calculer — l'horizon marin doit se dessiner correctement.
+                // Abaissement apparent dû à la courbure (avec réfraction)
+                val drop = d * d / (2.0 * R_EFF)
+                val angle = atan2(h - obsAltM - drop, d)
+                if (angle > best) best = angle
+                d *= D_GROWTH
+            }
+            horizon[i] = best.toFloat()
+        }
+        return horizon
+    }
+
+    /** Angle d'horizon interpolé au plus près pour un azimut (deg). */
+    fun angleAt(horizon: FloatArray, azDeg: Double): Float {
+        val az = ((azDeg % 360.0) + 360.0) % 360.0
+        return horizon[(az / AZ_STEP_DEG).toInt() % AZ_COUNT]
+    }
+
+    /** Elevation apparente d'un point à distance d, avec courbure+réfraction. */
+    fun apparentElevationRad(hTarget: Double, hObserver: Double, distM: Double): Double {
+        val drop = distM * distM / (2.0 * R_EFF)
+        return atan2(hTarget - hObserver - drop, distM)
+    }
+}
