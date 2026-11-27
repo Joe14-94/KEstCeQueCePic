@@ -24,6 +24,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * « Photographier la vue » : grave la superposition AR (boussole, horizon,
@@ -35,6 +36,9 @@ import kotlin.math.max
  * calquée reste donc juste, zoom compris.
  */
 object PhotoSaver {
+
+    /** Plafond de resolution (cote long) des photos composees. */
+    private const val MAX_OUTPUT_DIM_PX = 4096
 
     /**
      * @return message descriptif du résultat (chemin ou erreur).
@@ -50,11 +54,24 @@ object PhotoSaver {
         sights: List<PeakSight>,
         metrics: OverlayMetrics,
     ): String {
-        // 1. Redressement (le capteur sort en paysage, rotationDegrees l'explique).
+        // 1. Redressement + plafonnement de resolution en UNE passe :
+        //    une capture 108 Mpx non limitee provoquait des copies bitmap
+        //    de ~200 Mo (risque d'OOM). 4096 px de long est tres suffisant
+        //    pour une photo de panorama.
         var bitmap = photo
+        val matrix = Matrix()
         if (rotationDegrees != 0) {
-            val matrix = Matrix().apply { postRotate(rotationDegrees.toFloat()) }
-            bitmap = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+            matrix.postRotate(rotationDegrees.toFloat())
+        }
+        val maxDim = max(bitmap.width, bitmap.height).toFloat()
+        if (maxDim > MAX_OUTPUT_DIM_PX) {
+            val downScale = MAX_OUTPUT_DIM_PX / maxDim
+            matrix.postScale(downScale, downScale)
+        }
+        if (!matrix.isIdentity) {
+            bitmap = Bitmap.createBitmap(
+                bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true,
+            )
         }
 
         // 2. Recadrage central à l'aspect de l'écran (mimique du FILL_CENTER de l'aperçu).

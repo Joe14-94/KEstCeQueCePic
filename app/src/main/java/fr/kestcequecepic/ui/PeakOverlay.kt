@@ -84,6 +84,18 @@ fun rememberOverlayMetrics(): OverlayMetrics {
 }
 
 /**
+ * Cache des mesures de texte : les noms ne changent pas d'une image a
+ * l'autre — sans cache, ~260 mesures par image a 30 Hz saturaient le GC.
+ * Appelé uniquement depuis le thread principal (dessin + tap).
+ */
+private val textLayoutCache = HashMap<Pair<String, TextStyle>, TextLayoutResult>()
+
+private fun measureCached(measurer: TextMeasurer, text: String, style: TextStyle): TextLayoutResult {
+    if (textLayoutCache.size > 800) textLayoutCache.clear()
+    return textLayoutCache.getOrPut(text to style) { measurer.measure(text, style) }
+}
+
+/**
  * Positionne les sommets visibles, DANS L'ORDRE D'IMPORTANCE donne par
  * l'appelant (altitude d'abord) : les sommets majeurs gagnent la place,
  * l'anti-chevauchement saute les suivants.
@@ -109,8 +121,8 @@ fun layoutPeaks(
         val py = h / 2f - (sight.elDeg - centerEl).toFloat() * pxPerDeg
         if (py !in -60f..(h + 60f)) continue
 
-        val nameLayout = measurer.measure(sight.peak.name, m.nameStyle)
-        val subLayout = measurer.measure(subText(sight), m.subStyle)
+        val nameLayout = measureCached(measurer, sight.peak.name, m.nameStyle)
+        val subLayout = measureCached(measurer, subText(sight), m.subStyle)
         val boxW = max(nameLayout.size.width, subLayout.size.width).toFloat()
         val boxH = (nameLayout.size.height + subLayout.size.height).toFloat()
         val stemTop = py - m.stemLenPx
@@ -230,9 +242,10 @@ fun PeakOverlay(
                     else -> null
                 }
                 if (label != null) {
-                    val layout = textMeasurer.measure(
-                        label,
-                        TextStyle(
+                    val layout = measureCached(
+                        measurer = textMeasurer,
+                        text = label,
+                        style = TextStyle(
                             color = Color(0xFFFFC178),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,

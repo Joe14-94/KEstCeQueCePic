@@ -17,13 +17,13 @@ import fr.kestcequecepic.core.setFavoritesJson
 import fr.kestcequecepic.core.setManualPosition
 import fr.kestcequecepic.core.setUiSettings
 import fr.kestcequecepic.core.settingsStore
+import fr.kestcequecepic.data.BundledPeakSource
 import fr.kestcequecepic.data.DemoPeaksSource
 import fr.kestcequecepic.data.FavPoint
 import fr.kestcequecepic.data.MarkerKind
 import fr.kestcequecepic.data.Peak
 import fr.kestcequecepic.data.PeakSight
 import fr.kestcequecepic.data.PeakSource
-import fr.kestcequecepic.data.PeakSourceFactory
 import fr.kestcequecepic.data.normalizeName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -41,6 +41,18 @@ import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+/** Quelle base de sommets alimente l'application (affichee a l'utilisateur). */
+enum class DataSource {
+    /** Base europeenne presente dans l'APK, copie en cours vers l'espace prive. */
+    PREPARING_EUROPE,
+
+    /** Base europeenne operationnelle. */
+    EUROPE,
+
+    /** Jeu de demonstration (~60 sommets) — base absente ou corrompue. */
+    DEMO,
+}
+
 /**
  * Chef d'orchestre : capteurs -> position/orientation -> sommets projetables.
  * Toutes les donnees vivent dans l'appareil, rien n'en sort.
@@ -51,16 +63,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val orientationSensor = DeviceOrientation(app)
     private val tracker = LocationTracker(app)
 
-    /**
-     * Source de sommets, initialisee paresseusement HORS du thread principal.
-     * Repli automatique sur le jeu de demonstration en cas d'absence/erreur.
-     */
+    // --- Source de donnees : ouverture explicite, etats visibles ---
+
     private var peakSource: PeakSource? = null
 
+    val dataSource = MutableStateFlow(
+        if (BundledPeakSource.available(app)) DataSource.PREPARING_EUROPE else DataSource.DEMO,
+    )
+
+    init {
+        // Copie de la base embarquee des le demarrage (pas a la premiere apparition
+        // des etiquettes) : l'attente est signalee via dataSource.
+        if (dataSource.value == DataSource.PREPARING_EUROPE) {
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching { BundledPeakSource.open(getApplication()) }
+                    .onSuccess { source ->
+                        peakSource = source
+                        dataSource.value = DataSource.EUROPE
+                    }
+                    .onFailure {
+                        peakSource = DemoPeaksSource
+                        dataSource.value = DataSource.DEMO
+                    }
+            }
+        }
+    }
+
     private fun peakSourceOrCreate(): PeakSource =
-        peakSource ?: runCatching {
-            PeakSourceFactory.create(getApplication())
-        }.getOrElse { DemoPeaksSource }.also { peakSource = it }
+        peakSource ?: DemoPeaksSource.also { peakSource = it }
 
     // --- Orientation (boussole magnetique) ---
 
@@ -68,6 +98,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Intensite magnetique ambiante mesuree par le telephone (µT). */
     val magFieldMicroT: StateFlow<Float> = orientationSensor.magFieldMicroT
+
+    /** Vrai si l'appareil possede un capteur d'orientation. */
+    val hasOrientationSensor: Boolean = orientationSensor.hasOrientationSensor
+
+    /** Vrai si le nord est magnetique (vecteur de rotation complet). */
+    val hasAbsoluteNorth: Boolean = orientationSensor.hasAbsoluteNorth
 
     fun startOrientation() = orientationSensor.start()
 
@@ -82,6 +118,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val labelDensity: Int = 1, // 0 peu, 1 normal, 2 beaucoup
         val keepScreenOn: Boolean = false,
         val maxBrightness: Boolean = false,
+        val compassOffsetDeg: Double = 0.0,
     )
 
     val settings: StateFlow<AppSettings> = app.settingsStore.data
@@ -91,6 +128,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 p[SettingsKeys.LABEL_DENSITY] ?: 1,
                 p[SettingsKeys.KEEP_SCREEN_ON] ?: false,
                 p[SettingsKeys.MAX_BRIGHTNESS] ?: false,
+                (p[SettingsKeys.COMPASS_OFFSET_DEG] ?: 0f).toDouble(),
             )
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
@@ -113,6 +151,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun setCompassOffset(deg: Double) {
+        viewModelScope.launch {
+            getApplication<Application>().setUiSettings(compassOffsetDeg = deg)
+        }
+    }
+
     // --- Favoris & waypoints personnels (stockage local) ---
 
     val favorites: StateFlow<List<FavPoint>> = app.settingsStore.data
@@ -126,7 +170,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Ajoute/retire un sommet des favoris. */
+    /** Ajoute/retire un sommet (ou waypoint) — le coeur de la fiche. */
     fun toggleFavorite(peak: Peak) {
         val current = favorites.value
         val next =
@@ -154,11 +198,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    fun removePoint(id: Long) {
-        writeFavorites(favorites.value.filterNot { it.id == id })
-    }
-
     // --- Position (GPS hors-ligne ou manuelle) ---
+
+    /** Vrai si le GPS est active dans les reglages du telephone. */
+    val gpsEnabled: StateFlow<Boolean> = tracker.gpsEnabled
 
     val location = permissionTick
         .flatMapLatest { tracker.locations() }
@@ -222,8 +265,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // --- Sommets visibles (importance : altitude d'abord, proximité ensuite) ---
 
     val sights: StateFlow<List<PeakSight>> =
-        combine(position, settings, favorites) { pos, s, favs ->
-            computeSights(pos, s, favs)
+        combine(position, settings, favorites, dataSource) { pos, s, favs, ds ->
+            computeSights(pos, s, favs, ds)
         }
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(10_000), emptyList())
@@ -232,8 +275,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         pos: Position?,
         settings: AppSettings,
         favorites: List<FavPoint>,
+        ds: DataSource,
     ): List<PeakSight> {
         if (pos == null) return emptyList()
+        // Pendant la preparation de la base, pas d'etiquettes — l'etat est
+        // affiche dans la barre de statut.
+        if (ds == DataSource.PREPARING_EUROPE) return emptyList()
 
         // Sommets + favoris/waypoints, angles precalcules une fois par position.
         val pool = peakSourceOrCreate()

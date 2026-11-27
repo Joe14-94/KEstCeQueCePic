@@ -68,4 +68,7 @@ dependencies {
     // Divers
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("androidx.datastore:datastore-preferences:1.1.6")
+
+    // Tests unitaires (JVM pur : geodesie + modele magnetique)
+    testImplementation("junit:junit:4.13.2")
 }

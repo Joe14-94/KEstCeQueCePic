@@ -122,14 +122,22 @@ object WorldMagneticModel {
 
     /** Déclinaison magnétique en degrés (positive = vers l'est). */
     fun declinationDeg(latDeg: Double, lonDeg: Double, altM: Double, timeMillis: Long): Double =
-        field(latDeg, lonDeg, altM, timeMillis).first
+        fieldAt(latDeg, lonDeg, altM, decimalYear(timeMillis)).first
 
     /** Intensité totale du champ en nanoteslas (comparée au magnétomètre). */
     fun totalIntensityNanoT(latDeg: Double, lonDeg: Double, altM: Double, timeMillis: Long): Double =
-        field(latDeg, lonDeg, altM, timeMillis).second
+        fieldAt(latDeg, lonDeg, altM, decimalYear(timeMillis)).second
+
+    /** Déclinaison à une année décimale donnée — forme pure, testable (JUnit). */
+    fun declinationDegAt(latDeg: Double, lonDeg: Double, altM: Double, yearDecimal: Double): Double =
+        fieldAt(latDeg, lonDeg, altM, yearDecimal).first
+
+    /** Intensité totale à une année décimale donnée — forme pure, testable. */
+    fun totalIntensityNanoTAt(latDeg: Double, lonDeg: Double, altM: Double, yearDecimal: Double): Double =
+        fieldAt(latDeg, lonDeg, altM, yearDecimal).second
 
     /** Champ géomagnétique : déclinaison (deg) + intensité totale (nT). */
-    fun field(latDeg: Double, lonDeg: Double, altM: Double, timeMillis: Long): Pair<Double, Double> {
+    fun fieldAt(latDeg: Double, lonDeg: Double, altM: Double, yearDecimal: Double): Pair<Double, Double> {
         val phi = Math.toRadians(latDeg)
         val lam = Math.toRadians(lonDeg)
         val h = altM / 1000.0
@@ -143,7 +151,7 @@ object WorldMagneticModel {
         val r = sqrt(x * x + y * y + z * z)
         val phiC = asin(z / r)
 
-        val dt = decimalYear(timeMillis) - EPOCH
+        val dt = yearDecimal - EPOCH
 
         val s = sin(phiC)
         val c = cos(phiC).coerceAtLeast(1e-12)

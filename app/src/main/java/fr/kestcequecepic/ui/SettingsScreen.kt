@@ -18,26 +18,24 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.kestcequecepic.AppViewModel
-import fr.kestcequecepic.data.BundledPeakSource
+import fr.kestcequecepic.DataSource
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    val bundledDb = remember { BundledPeakSource.available(context) }
+    val dataSource by vm.dataSource.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -81,6 +79,25 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
+            SectionTitle("Boussole")
+            Text(
+                "La déclinaison magnétique est corrigée automatiquement (modèle WMM2025). " +
+                    "Si un écart subsiste (perturbation locale), ajustez-le ici : le décalage " +
+                    "est soustrait de l'azimut mesuré.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                "Décalage manuel : %+.1f°".format(settings.compassOffsetDeg),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Slider(
+                value = settings.compassOffsetDeg.toFloat(),
+                onValueChange = { vm.setCompassOffset(it.toDouble()) },
+                valueRange = -20f..20f,
+                steps = 79, // pas de 0,5°
+            )
+
             SectionTitle("Écran")
             SettingSwitch(
                 label = "Garder l'écran allumé",
@@ -97,12 +114,15 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
 
             SectionTitle("Données")
             Text(
-                if (bundledDb) {
-                    "Base des sommets d'Europe embarquée dans l'application.\n" +
-                        "Données © Les contributeurs OpenStreetMap, licence ODbL."
-                } else {
-                    "Jeu de démonstration (~60 sommets emblématiques).\n" +
-                        "La base complète des sommets d'Europe arrive avec la M1."
+                when (dataSource) {
+                    DataSource.PREPARING_EUROPE ->
+                        "Préparation de la base des sommets d'Europe (copie initiale)…"
+                    DataSource.EUROPE ->
+                        "Base des sommets d'Europe active.\n" +
+                            "Données © Les contributeurs OpenStreetMap, licence ODbL."
+                    DataSource.DEMO ->
+                        "Jeu de démonstration (~60 sommets emblématiques).\n" +
+                            "La base complète des sommets d'Europe arrive avec la M1."
                 },
                 style = MaterialTheme.typography.bodyMedium,
             )

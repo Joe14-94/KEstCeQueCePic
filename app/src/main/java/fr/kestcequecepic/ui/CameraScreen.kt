@@ -27,13 +27,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FlashlightOff
+import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Settings
@@ -65,6 +69,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.kestcequecepic.AppViewModel
+import fr.kestcequecepic.DataSource
 import fr.kestcequecepic.core.OrientationAngles
 import fr.kestcequecepic.core.Position
 import fr.kestcequecepic.core.wrap360
@@ -80,8 +85,10 @@ import kotlin.math.tan
  * Ecran principal : vue camera avec superposition AR des sommets.
  * - tape sur une etiquette -> fiche detail (coeur pour les favoris) ;
  * - pincer -> zoom (CameraX + superposition recalculee) ;
- * - bouton obturateur -> photo avec etiquettes graves, enregistree en galerie ;
- * l'azimut est corrige de la declinaison magnetique (WMM2025 embarque).
+ * - obturateur -> photo avec etiquettes graves, enregistree en galerie ;
+ * - lampe torche pour le usage nuit/bivouac ;
+ * l'azimut est corrige de la declinaison magnetique (WMM2025 embarque)
+ * et du decalage manuel reglable dans Réglages.
  */
 @Composable
 fun CameraScreen(
@@ -125,6 +132,8 @@ fun CameraScreen(
     val settings by vm.settings.collectAsStateWithLifecycle()
     val compassDisturbed by vm.compassDisturbed.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
+    val dataSource by vm.dataSource.collectAsStateWithLifecycle()
+    val gpsEnabled by vm.gpsEnabled.collectAsStateWithLifecycle()
 
     val textMeasurer = rememberTextMeasurer()
     val metrics = rememberOverlayMetrics()
@@ -149,14 +158,16 @@ fun CameraScreen(
         }
     }
 
-    // Zoom numerique (CameraX) + FOV resultant pour la superposition.
+    // Zoom numerique (CameraX) + lampe torche.
     var cameraControl by remember { mutableStateOf<CameraControl?>(null) }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var baseHfovDeg by remember { mutableStateOf(62.0) }
     var zoomRatio by remember { mutableStateOf(1f) }
+    var torchOn by remember { mutableStateOf(false) }
 
-    // Azimut vrai = azimut magnetique - declinaison (D positive = est).
-    val trueAzimuth = wrap360(angles.azimuthDeg - declination)
+    // Azimut vrai = azimut magnetique - declinaison - decalage manuel.
+    val trueAzimuth =
+        wrap360(angles.azimuthDeg - declination - settings.compassOffsetDeg)
     val correctedAngles = OrientationAngles(trueAzimuth, angles.pitchDeg, angles.rollDeg)
 
     val effectiveHfovDeg =
@@ -175,6 +186,9 @@ fun CameraScreen(
 
     LaunchedEffect(zoomRatio) {
         cameraControl?.setZoomRatio(zoomRatio)
+    }
+    LaunchedEffect(torchOn) {
+        cameraControl?.enableTorch(torchOn)
     }
 
     fun capturePhoto() {
@@ -266,7 +280,11 @@ fun CameraScreen(
         StatusOverlay(
             position = position,
             locationGranted = locationGranted,
+            gpsEnabled = gpsEnabled,
             compassDisturbed = compassDisturbed,
+            dataSource = dataSource,
+            hasOrientationSensor = vm.hasOrientationSensor,
+            hasAbsoluteNorth = vm.hasAbsoluteNorth,
             onManualPosition = onManualPosition,
             onAbout = onAbout,
             onPeakList = onPeakList,
@@ -276,7 +294,8 @@ fun CameraScreen(
             Surface(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 118.dp),
+                    .statusBarsPadding()
+                    .padding(top = 72.dp),
                 color = Color(0xCC0F1B20),
                 contentColor = Color(0xFFE2EDE9),
                 shape = RoundedCornerShape(8.dp),
@@ -301,9 +320,30 @@ fun CameraScreen(
             )
         }
         if (cameraGranted) {
+            // Lampe torche (usage nuit / bivouac)
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .navigationBarsPadding()
+                    .padding(start = 16.dp, bottom = 20.dp)
+                    .size(48.dp),
+                color = Color(0x66000000),
+                shape = CircleShape,
+            ) {
+                IconButton(onClick = { torchOn = !torchOn }, modifier = Modifier.fillMaxSize()) {
+                    Icon(
+                        if (torchOn) Icons.Filled.FlashlightOn else Icons.Filled.FlashlightOff,
+                        contentDescription = "Lampe torche",
+                        tint = if (torchOn) Color(0xFFFFC178) else Color.White,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            // Obturateur : photo avec etiquettes graves
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
                     .padding(bottom = 20.dp)
                     .size(58.dp),
                 color = Color(0x66000000),
@@ -386,12 +426,16 @@ private fun CameraPreview(
     }
 }
 
-/** Bandeau d'etat en haut de l'ecran : position, altitude, actions. */
+/** Bandeau d'etat en haut de l'ecran : position, altitude, etats, actions. */
 @Composable
 private fun StatusOverlay(
     position: Position?,
     locationGranted: Boolean,
+    gpsEnabled: Boolean,
     compassDisturbed: Boolean,
+    dataSource: DataSource,
+    hasOrientationSensor: Boolean,
+    hasAbsoluteNorth: Boolean,
     onManualPosition: () -> Unit,
     onAbout: () -> Unit,
     onPeakList: () -> Unit,
@@ -400,7 +444,8 @@ private fun StatusOverlay(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(top = 10.dp, start = 10.dp, end = 4.dp),
+            .statusBarsPadding()
+            .padding(top = 6.dp, start = 10.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
@@ -416,9 +461,30 @@ private fun StatusOverlay(
                     color = Color(0xFF7FD4A8),
                 )
                 Text(
-                    text = statusText(position, locationGranted, compassDisturbed),
+                    text = statusText(
+                        position, locationGranted, gpsEnabled,
+                        hasOrientationSensor, hasAbsoluteNorth,
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                 )
+                val notices = buildList {
+                    if (dataSource == DataSource.PREPARING_EUROPE) {
+                        add("préparation des sommets d'Europe…")
+                    }
+                    if (compassDisturbed) {
+                        add("boussole perturbée")
+                    }
+                    if (position != null && hasOrientationSensor && !hasAbsoluteNorth) {
+                        add("nord non magnétique — calibrez manuellement")
+                    }
+                }
+                if (notices.isNotEmpty()) {
+                    Text(
+                        notices.joinToString(" · "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFFFC178),
+                    )
+                }
             }
         }
         if (compassDisturbed) {
@@ -463,12 +529,18 @@ private fun StatusOverlay(
 private fun statusText(
     position: Position?,
     locationGranted: Boolean,
-    compassDisturbed: Boolean,
+    gpsEnabled: Boolean,
+    hasOrientationSensor: Boolean,
+    hasAbsoluteNorth: Boolean,
 ): String = when {
     position == null && !locationGranted ->
         "Sans localisation — définissez une position manuelle (icône crayon)"
+    position == null && !gpsEnabled ->
+        "GPS désactivé — activez la localisation dans les réglages du téléphone"
     position == null ->
         "Recherche de position GPS… (premier fix hors-ligne : ~1-2 min à ciel ouvert)"
+    !hasOrientationSensor ->
+        "Capteur de rotation absent sur cet appareil — position sans orientation"
     else -> {
         val source = if (position.isManual) "Position manuelle" else "GPS"
         val alt =
@@ -477,7 +549,6 @@ private fun statusText(
             } else {
                 ""
             }
-        val warning = if (compassDisturbed) " · boussole perturbée !" else ""
-        "$source · ${fmtCoord(position.latDeg, "N", "S")} · ${fmtCoord(position.lonDeg, "E", "O")}$alt$warning"
+        "$source · ${fmtCoord(position.latDeg, "N", "S")} · ${fmtCoord(position.lonDeg, "E", "O")}$alt"
     }
 }

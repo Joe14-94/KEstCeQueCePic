@@ -23,6 +23,7 @@ object SettingsKeys {
     val LABEL_DENSITY = intPreferencesKey("label_density") // 0 peu, 1 normal, 2 beaucoup
     val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
     val MAX_BRIGHTNESS = booleanPreferencesKey("max_brightness")
+    val COMPASS_OFFSET_DEG = floatPreferencesKey("compass_offset_deg")
     val FAVORITES_JSON = stringPreferencesKey("favorites_json")
 }
 
@@ -41,11 +42,13 @@ suspend fun Context.setUiSettings(
     labelDensity: Int? = null,
     keepScreenOn: Boolean? = null,
     maxBrightness: Boolean? = null,
+    compassOffsetDeg: Double? = null,
 ) {
     settingsStore.edit { p ->
         labelDensity?.let { p[SettingsKeys.LABEL_DENSITY] = it }
         keepScreenOn?.let { p[SettingsKeys.KEEP_SCREEN_ON] = it }
         maxBrightness?.let { p[SettingsKeys.MAX_BRIGHTNESS] = it }
+        compassOffsetDeg?.let { p[SettingsKeys.COMPASS_OFFSET_DEG] = it.toFloat() }
     }
 }
 
