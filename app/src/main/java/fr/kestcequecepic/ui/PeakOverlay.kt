@@ -1,0 +1,280 @@
+package fr.kestcequecepic.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import fr.kestcequecepic.core.OrientationAngles
+import fr.kestcequecepic.core.wrap180
+import fr.kestcequecepic.data.MarkerKind
+import fr.kestcequecepic.data.PeakSight
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.max
+
+/**
+ * Un sommet positionne sur l'ecran : calcule UNE FOIS, utilise a la fois
+ * pour le dessin (Canvas) et pour le test de tape.
+ */
+data class PeakLayout(
+    val sight: PeakSight,
+    val px: Float,
+    val py: Float,
+    val topLeft: Offset,
+    val nameLayout: TextLayoutResult,
+    val subLayout: TextLayoutResult,
+    val hitRect: Rect,
+) {
+    val marker: Offset get() = Offset(px, py)
+}
+
+/** Constantes de mise en page (px), partagees entre dessin, test de tap et rendu photo. */
+data class OverlayMetrics(
+    val hFovDeg: Double,
+    val stemLenPx: Float,
+    val stemStartGapPx: Float,
+    val dotRadiusPx: Float,
+    val labelGapPx: Float,
+    val hitPadPx: Float,
+    val nameFontSizePx: Float,
+    val subFontSizePx: Float,
+    val compassFontSizePx: Float,
+    val nameStyle: TextStyle,
+    val subStyle: TextStyle,
+)
+
+@Composable
+fun rememberOverlayMetrics(): OverlayMetrics {
+    val density = LocalDensity.current
+    return remember(density) {
+        with(density) {
+            OverlayMetrics(
+                hFovDeg = 62.0, // remplace par le FOV reel de la camera des qu'elle est prete
+                stemLenPx = 20.dp.toPx(),
+                stemStartGapPx = 4.dp.toPx(),
+                dotRadiusPx = 2.5.dp.toPx(),
+                labelGapPx = 5.dp.toPx(),
+                hitPadPx = 18.dp.toPx(),
+                nameFontSizePx = 13.sp.toPx(),
+                subFontSizePx = 11.sp.toPx(),
+                compassFontSizePx = 14.sp.toPx(),
+                nameStyle = TextStyle(
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                subStyle = TextStyle(color = Color(0xFFB9C7C4), fontSize = 11.sp),
+            )
+        }
+    }
+}
+
+/**
+ * Positionne les sommets visibles, DANS L'ORDRE D'IMPORTANCE donne par
+ * l'appelant (altitude d'abord) : les sommets majeurs gagnent la place,
+ * l'anti-chevauchement saute les suivants.
+ */
+fun layoutPeaks(
+    w: Float,
+    h: Float,
+    centerAz: Double,
+    centerEl: Double,
+    sights: List<PeakSight>,
+    measurer: TextMeasurer,
+    m: OverlayMetrics,
+): List<PeakLayout> {
+    if (w <= 0f || h <= 0f) return emptyList()
+    val pxPerDeg = (w / m.hFovDeg).toFloat()
+    val occupied = ArrayList<Rect>(sights.size)
+    val out = ArrayList<PeakLayout>(sights.size)
+
+    for (sight in sights) {
+        val dx = wrap180(sight.azDeg - centerAz)
+        if (abs(dx) > m.hFovDeg / 2.0 + 6.0) continue
+        val px = w / 2f + dx.toFloat() * pxPerDeg
+        val py = h / 2f - (sight.elDeg - centerEl).toFloat() * pxPerDeg
+        if (py !in -60f..(h + 60f)) continue
+
+        val nameLayout = measurer.measure(sight.peak.name, m.nameStyle)
+        val subLayout = measurer.measure(subText(sight), m.subStyle)
+        val boxW = max(nameLayout.size.width, subLayout.size.width).toFloat()
+        val boxH = (nameLayout.size.height + subLayout.size.height).toFloat()
+        val stemTop = py - m.stemLenPx
+        val topLeft = Offset(px + m.labelGapPx, stemTop - boxH)
+        val labelRect = Rect(topLeft, Size(boxW, boxH))
+        if (occupied.any { it.overlaps(labelRect) }) continue
+        occupied.add(labelRect)
+
+        // Zone cliquable : etiquette + tige + repere, un peu elargie.
+        val hitRect = Rect(
+            left = px - m.hitPadPx,
+            top = labelRect.top - m.hitPadPx * 0.5f,
+            right = labelRect.right + m.hitPadPx,
+            bottom = py + m.hitPadPx,
+        )
+        out.add(PeakLayout(sight, px, py, topLeft, nameLayout, subLayout, hitRect))
+    }
+    return out
+}
+
+/** Sous-ligne d'etiquette : altitude · dénivelé · distance. */
+fun subText(sight: PeakSight): String = buildString {
+    if (sight.peak.eleM > 0) {
+        append(sight.peak.eleM)
+        append(" m")
+    }
+    if (sight.dEleM != 0) {
+        if (isNotEmpty()) append(" · ")
+        append("Δ%+d m".format(sight.dEleM))
+    }
+    if (isNotEmpty()) append(" · ")
+    append(
+        if (sight.groundDistKm >= 10) {
+            "%.0f km".format(sight.groundDistKm)
+        } else {
+            "%.1f km".format(sight.groundDistKm)
+        },
+    )
+}
+
+/** Sommet le plus probable sous le doigt (null si aucun). */
+fun peakAt(
+    tap: Offset,
+    w: Float,
+    h: Float,
+    centerAz: Double,
+    centerEl: Double,
+    sights: List<PeakSight>,
+    measurer: TextMeasurer,
+    m: OverlayMetrics,
+): PeakSight? {
+    val layouts = layoutPeaks(w, h, centerAz, centerEl, sights, measurer, m)
+    layouts
+        .filter { it.hitRect.contains(tap) }
+        .minByOrNull { (it.marker - tap).getDistanceSquared() }
+        ?.let { return it.sight }
+    // Secours : repere le plus proche si le doigt est rate de peu.
+    val radiusPx = m.hitPadPx * 2f
+    return layouts
+        .minByOrNull { (it.marker - tap).getDistanceSquared() }
+        ?.takeIf { (it.marker - tap).getDistanceSquared() <= radiusPx * radiusPx }
+        ?.sight
+}
+
+/**
+ * Superposition AR : ruban de boussole, ligne d'horizon, etiquettes de
+ * sommets, reticule central. La detection de tape vit dans CameraScreen.
+ */
+@Composable
+fun PeakOverlay(
+    angles: OrientationAngles,
+    sights: List<PeakSight>,
+    textMeasurer: TextMeasurer,
+    metrics: OverlayMetrics,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return@Canvas
+
+        val centerAz = angles.azimuthDeg
+        // Le tangage du capteur est negatif quand on vise vers le haut.
+        val centerEl = -angles.pitchDeg
+        val m = metrics
+        val pxPerDeg = (w / m.hFovDeg).toFloat()
+
+        // --- Ligne d'horizon (elevation 0 deg) ---
+        val horizonY = h / 2f - (0.0 - centerEl).toFloat() * pxPerDeg
+        if (horizonY in -80f..(h + 80f)) {
+            drawLine(
+                color = Color.White.copy(alpha = 0.22f),
+                start = Offset(0f, horizonY),
+                end = Offset(w, horizonY),
+                strokeWidth = 1.dp.toPx(),
+            )
+        }
+
+        // --- Ruban de boussole : graduations tous les 15 deg ---
+        var az = ceil((centerAz - m.hFovDeg / 2.0) / 15.0) * 15.0
+        while (az <= centerAz + m.hFovDeg / 2.0) {
+            val x = w / 2f + wrap180(az - centerAz).toFloat() * pxPerDeg
+            val major = (((az % 90.0) + 360.0) % 360.0) == 0.0
+            val tickH = (if (major) 14.dp else 7.dp).toPx()
+            drawLine(
+                color = Color.White.copy(alpha = if (major) 0.8f else 0.35f),
+                start = Offset(x, 0f),
+                end = Offset(x, tickH),
+                strokeWidth = (if (major) 2.dp else 1.dp).toPx(),
+            )
+            if (major) {
+                val label = when (((az % 360.0) + 360.0) % 360.0) {
+                    0.0 -> "N"
+                    90.0 -> "E"
+                    180.0 -> "S"
+                    270.0 -> "O"
+                    else -> null
+                }
+                if (label != null) {
+                    val layout = textMeasurer.measure(
+                        label,
+                        TextStyle(
+                            color = Color(0xFFFFC178),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                    )
+                    drawText(
+                        layout,
+                        topLeft = Offset(x - layout.size.width / 2f, tickH + 4.dp.toPx()),
+                    )
+                }
+            }
+            az += 15.0
+        }
+
+        // --- Sommets (positions partagees avec le test de tap) ---
+        val items = layoutPeaks(w, h, centerAz, centerEl, sights, textMeasurer, m)
+        for (item in items) {
+            val (stemColor, dotColor) = when (item.sight.kind) {
+                MarkerKind.PEAK -> Color.White.copy(alpha = 0.9f) to Color(0xFFFFC178)
+                MarkerKind.FAVORITE -> Color(0xFF7FD4A8).copy(alpha = 0.95f) to Color(0xFF7FD4A8)
+                MarkerKind.CUSTOM -> Color(0xFF6EC1FF).copy(alpha = 0.95f) to Color(0xFF6EC1FF)
+            }
+            drawLine(
+                color = stemColor,
+                start = Offset(item.px, item.py - m.stemStartGapPx),
+                end = Offset(item.px, item.py - m.stemLenPx),
+                strokeWidth = 1.5.dp.toPx(),
+            )
+            drawCircle(color = dotColor, radius = m.dotRadiusPx, center = item.marker)
+            drawText(item.nameLayout, topLeft = item.topLeft)
+            drawText(
+                item.subLayout,
+                topLeft = Offset(item.topLeft.x, item.topLeft.y + item.nameLayout.size.height),
+            )
+        }
+
+        // --- Reticule central ---
+        drawCircle(
+            color = Color.White.copy(alpha = 0.7f),
+            radius = 5.dp.toPx(),
+            center = Offset(w / 2f, h / 2f),
+            style = Stroke(width = 1.5.dp.toPx()),
+        )
+    }
+}

@@ -1,0 +1,483 @@
+package fr.kestcequecepic.ui
+
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.pm.PackageManager
+import android.hardware.camera2.CameraCharacteristics
+import android.view.WindowManager
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.core.CameraControl
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import fr.kestcequecepic.AppViewModel
+import fr.kestcequecepic.core.OrientationAngles
+import fr.kestcequecepic.core.Position
+import fr.kestcequecepic.core.wrap360
+import fr.kestcequecepic.data.PeakSight
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.atan
+import kotlin.math.roundToInt
+import kotlin.math.tan
+
+/**
+ * Ecran principal : vue camera avec superposition AR des sommets.
+ * - tape sur une etiquette -> fiche detail (coeur pour les favoris) ;
+ * - pincer -> zoom (CameraX + superposition recalculee) ;
+ * - bouton obturateur -> photo avec etiquettes graves, enregistree en galerie ;
+ * l'azimut est corrige de la declinaison magnetique (WMM2025 embarque).
+ */
+@Composable
+fun CameraScreen(
+    vm: AppViewModel,
+    selectedSight: PeakSight?,
+    onSelectSight: (PeakSight?) -> Unit,
+    onManualPosition: () -> Unit,
+    onAbout: () -> Unit,
+    onPeakList: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    val context = LocalContext.current
+    var cameraGranted by remember {
+        mutableStateOf(hasPermission(context, Manifest.permission.CAMERA))
+    }
+    var locationGranted by remember {
+        mutableStateOf(hasPermission(context, Manifest.permission.ACCESS_FINE_LOCATION))
+    }
+    val launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { result ->
+        cameraGranted = result[Manifest.permission.CAMERA] == true
+        locationGranted = result[Manifest.permission.ACCESS_FINE_LOCATION] == true
+        vm.permissionTick.value++
+    }
+    LaunchedEffect(Unit) {
+        if (!cameraGranted || !locationGranted) {
+            launcher.launch(
+                arrayOf(
+                    Manifest.permission.CAMERA,
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                ),
+            )
+        }
+    }
+
+    val angles by vm.angles.collectAsStateWithLifecycle()
+    val sights by vm.sights.collectAsStateWithLifecycle()
+    val position by vm.position.collectAsStateWithLifecycle()
+    val declination by vm.declinationDeg.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val compassDisturbed by vm.compassDisturbed.collectAsStateWithLifecycle()
+    val favorites by vm.favorites.collectAsStateWithLifecycle()
+
+    val textMeasurer = rememberTextMeasurer()
+    val metrics = rememberOverlayMetrics()
+    val scope = rememberCoroutineScope()
+    var screenSize by remember { mutableStateOf(IntSize.Zero) }
+
+    // Reglages ecran : garder allume + luminosite max (restaures en sortie).
+    DisposableEffect(settings.keepScreenOn, settings.maxBrightness) {
+        val window = (context as? Activity)?.window
+        val oldBrightness = window?.attributes?.screenBrightness
+        if (settings.keepScreenOn) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        if (settings.maxBrightness && window != null) {
+            window.attributes = window.attributes.apply { screenBrightness = 1f }
+        }
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (settings.maxBrightness && window != null && oldBrightness != null) {
+                window.attributes = window.attributes.apply { screenBrightness = oldBrightness }
+            }
+        }
+    }
+
+    // Zoom numerique (CameraX) + FOV resultant pour la superposition.
+    var cameraControl by remember { mutableStateOf<CameraControl?>(null) }
+    var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+    var baseHfovDeg by remember { mutableStateOf(62.0) }
+    var zoomRatio by remember { mutableStateOf(1f) }
+
+    // Azimut vrai = azimut magnetique - declinaison (D positive = est).
+    val trueAzimuth = wrap360(angles.azimuthDeg - declination)
+    val correctedAngles = OrientationAngles(trueAzimuth, angles.pitchDeg, angles.rollDeg)
+
+    val effectiveHfovDeg =
+        2.0 * Math.toDegrees(atan(tan(Math.toRadians(baseHfovDeg) / 2.0) / zoomRatio))
+    val overlayMetrics = remember(metrics, effectiveHfovDeg) {
+        metrics.copy(hFovDeg = effectiveHfovDeg)
+    }
+
+    // Fiche « vivante » : si le sommet selectionne est encore visible,
+    // on affiche ses donnees les plus recentes.
+    val liveSight = selectedSight?.let { sel ->
+        sights.firstOrNull { it.peak.id == sel.peak.id } ?: sel
+    }
+    val isCurrentFavorite = liveSight != null &&
+        favorites.any { it.id == liveSight!!.peak.id }
+
+    LaunchedEffect(zoomRatio) {
+        cameraControl?.setZoomRatio(zoomRatio)
+    }
+
+    fun capturePhoto() {
+        val capture = imageCapture ?: return
+        if (screenSize.width == 0 || screenSize.height == 0) return
+        val snapAngles = correctedAngles
+        val snapSights = sights
+        val snapFov = effectiveHfovDeg
+        val snapW = screenSize.width.toFloat()
+        val snapH = screenSize.height.toFloat()
+        capture.takePicture(
+            ContextCompat.getMainExecutor(context),
+            object : ImageCapture.OnImageCapturedCallback() {
+                override fun onCaptureSuccess(image: ImageProxy) {
+                    val rotation = image.imageInfo.rotationDegrees
+                    val bitmap = image.toBitmap()
+                    image.close()
+                    scope.launch(Dispatchers.IO) {
+                        val result = PhotoSaver.saveWithOverlay(
+                            context = context,
+                            photo = bitmap,
+                            rotationDegrees = rotation,
+                            screenW = snapW,
+                            screenH = snapH,
+                            angles = snapAngles,
+                            hFovDeg = snapFov,
+                            sights = snapSights,
+                            metrics = overlayMetrics,
+                        )
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(context, result, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+
+                override fun onError(exception: ImageCaptureException) {
+                    Toast.makeText(
+                        context,
+                        "Échec de la capture : ${exception.message}",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            },
+        )
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xFF0B1418))
+            .onSizeChanged { screenSize = it }
+            .pointerInput(Unit) {
+                detectTransformGestures { _, _, gesture, _ ->
+                    zoomRatio = (zoomRatio * gesture).coerceIn(1f, 8f)
+                }
+            }
+            .pointerInput(Unit) {
+                detectTapGestures { tap ->
+                    onSelectSight(
+                        peakAt(
+                            tap = tap,
+                            w = screenSize.width.toFloat(),
+                            h = screenSize.height.toFloat(),
+                            centerAz = correctedAngles.azimuthDeg,
+                            centerEl = -correctedAngles.pitchDeg,
+                            sights = sights,
+                            measurer = textMeasurer,
+                            m = overlayMetrics,
+                        ),
+                    )
+                }
+            },
+    ) {
+        if (cameraGranted) {
+            CameraPreview(
+                onReady = { control, fovDeg, capture ->
+                    cameraControl = control
+                    baseHfovDeg = fovDeg
+                    imageCapture = capture
+                },
+            )
+        }
+        PeakOverlay(
+            angles = correctedAngles,
+            sights = sights,
+            textMeasurer = textMeasurer,
+            metrics = overlayMetrics,
+        )
+        StatusOverlay(
+            position = position,
+            locationGranted = locationGranted,
+            compassDisturbed = compassDisturbed,
+            onManualPosition = onManualPosition,
+            onAbout = onAbout,
+            onPeakList = onPeakList,
+            onSettings = onSettings,
+        )
+        if (zoomRatio > 1.01f) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 118.dp),
+                color = Color(0xCC0F1B20),
+                contentColor = Color(0xFFE2EDE9),
+                shape = RoundedCornerShape(8.dp),
+            ) {
+                Text(
+                    "zoom ×%.1f".format(zoomRatio),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        }
+        liveSight?.let { sel ->
+            PeakDetailSheet(
+                sight = sel,
+                myAltM = position?.altM ?: 0.0,
+                isManualPosition = position?.isManual == true,
+                cameraAzDeg = if (position != null) trueAzimuth else null,
+                favorite = isCurrentFavorite,
+                onToggleFavorite = { vm.toggleFavorite(sel.peak) },
+                onDismiss = { onSelectSight(null) },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+        if (cameraGranted) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 20.dp)
+                    .size(58.dp),
+                color = Color(0x66000000),
+                shape = CircleShape,
+            ) {
+                IconButton(onClick = { capturePhoto() }, modifier = Modifier.fillMaxSize()) {
+                    Icon(
+                        Icons.Filled.PhotoCamera,
+                        contentDescription = "Photographier la vue avec les étiquettes",
+                        tint = Color.White,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun hasPermission(context: Context, permission: String): Boolean =
+    ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+/**
+ * Apercu camera arriere via CameraX. Signale le controle de zoom, le FOV
+ * horizontal reel du capteur (portrait) et le cas ImageCapture des la liaison.
+ */
+@OptIn(ExperimentalCamera2Interop::class)
+@Composable
+private fun CameraPreview(
+    onReady: (CameraControl?, Double, ImageCapture?) -> Unit,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val previewView = remember { PreviewView(context) }
+
+    AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+
+    LaunchedEffect(Unit) {
+        val providerFuture = ProcessCameraProvider.getInstance(context)
+        providerFuture.addListener(
+            {
+                runCatching {
+                    val provider = providerFuture.get()
+                    val preview = Preview.Builder()
+                        .build()
+                        .also { it.setSurfaceProvider(previewView.surfaceProvider) }
+                    val imageCapture = ImageCapture.Builder()
+                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                        .build()
+                    provider.unbindAll()
+                    val camera = provider.bindToLifecycle(
+                        lifecycleOwner,
+                        CameraSelector.DEFAULT_BACK_CAMERA,
+                        preview,
+                        imageCapture,
+                    )
+
+                    // FOV reel du capteur (portrait : largeur ecran = hauteur capteur).
+                    var baseFovDeg = 62.0
+                    runCatching {
+                        val info = Camera2CameraInfo.from(camera.cameraInfo)
+                        val focal = info
+                            .getCameraCharacteristic(
+                                CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS,
+                            )
+                            ?.firstOrNull()
+                        val sensor = info.getCameraCharacteristic(
+                            CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE,
+                        )
+                        if (focal != null && sensor != null && focal > 0f) {
+                            baseFovDeg = Math.toDegrees(
+                                (2.0 * atan(sensor.height / (2.0 * focal))).toDouble(),
+                            )
+                        }
+                    }
+                    onReady(camera.cameraControl, baseFovDeg, imageCapture)
+                }
+            },
+            ContextCompat.getMainExecutor(context),
+        )
+    }
+}
+
+/** Bandeau d'etat en haut de l'ecran : position, altitude, actions. */
+@Composable
+private fun StatusOverlay(
+    position: Position?,
+    locationGranted: Boolean,
+    compassDisturbed: Boolean,
+    onManualPosition: () -> Unit,
+    onAbout: () -> Unit,
+    onPeakList: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp, start = 10.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(
+            color = Color(0xCC0F1B20),
+            contentColor = Color(0xFFE2EDE9),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                Text(
+                    "KEstCeQueCePic",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color(0xFF7FD4A8),
+                )
+                Text(
+                    text = statusText(position, locationGranted, compassDisturbed),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        if (compassDisturbed) {
+            Icon(
+                Icons.Filled.Warning,
+                contentDescription = "Champ magnétique perturbé",
+                tint = Color(0xFFFFC178),
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+        IconButton(onClick = onPeakList) {
+            Icon(
+                Icons.AutoMirrored.Filled.List,
+                contentDescription = "Liste et recherche",
+                tint = Color(0xFFE2EDE9),
+            )
+        }
+        IconButton(onClick = onManualPosition) {
+            Icon(
+                Icons.Filled.Edit,
+                contentDescription = "Position manuelle",
+                tint = Color(0xFFE2EDE9),
+            )
+        }
+        IconButton(onClick = onSettings) {
+            Icon(
+                Icons.Filled.Settings,
+                contentDescription = "Réglages",
+                tint = Color(0xFFE2EDE9),
+            )
+        }
+        IconButton(onClick = onAbout) {
+            Icon(
+                Icons.Filled.Info,
+                contentDescription = "À propos",
+                tint = Color(0xFFE2EDE9),
+            )
+        }
+    }
+}
+
+private fun statusText(
+    position: Position?,
+    locationGranted: Boolean,
+    compassDisturbed: Boolean,
+): String = when {
+    position == null && !locationGranted ->
+        "Sans localisation — définissez une position manuelle (icône crayon)"
+    position == null ->
+        "Recherche de position GPS… (premier fix hors-ligne : ~1-2 min à ciel ouvert)"
+    else -> {
+        val source = if (position.isManual) "Position manuelle" else "GPS"
+        val alt =
+            if (position.altM > 1.0) {
+                " · alt. ${fmtInt(position.altM.roundToInt())} m"
+            } else {
+                ""
+            }
+        val warning = if (compassDisturbed) " · boussole perturbée !" else ""
+        "$source · ${fmtCoord(position.latDeg, "N", "S")} · ${fmtCoord(position.lonDeg, "E", "O")}$alt$warning"
+    }
+}

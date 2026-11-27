@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Deux sommets enneigés -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M26,66 L44,40 L53,52 L60,42 L82,66 Z" />
+    <!-- Soleil -->
+    <path
+        android:fillColor="#FFFFC178"
+        android:pathData="M60,34 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0" />
+</vector>

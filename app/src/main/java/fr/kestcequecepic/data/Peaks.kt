@@ -1,0 +1,51 @@
+package fr.kestcequecepic.data
+
+/** Un sommet. */
+data class Peak(
+    val id: Long,
+    val name: String,
+    val latDeg: Double,
+    val lonDeg: Double,
+    val eleM: Int,
+)
+
+/** Type de marqueur : sommet, sommet favori, ou point personnel (waypoint). */
+enum class MarkerKind { PEAK, FAVORITE, CUSTOM }
+
+/** Point personnel ou sommet favori (stockage 100 % local). */
+data class FavPoint(
+    val id: Long,
+    val name: String,
+    val latDeg: Double,
+    val lonDeg: Double,
+    val eleM: Int,
+    val custom: Boolean,
+)
+
+/** Un sommet « vu » : angles et distances depuis la position courante. */
+data class PeakSight(
+    val peak: Peak,
+    val azDeg: Double,
+    val elDeg: Double,
+    val groundDistKm: Double,
+    /** Dénivelé sommet − ma position (m). 0 = inconnu (altitude absente). */
+    val dEleM: Int = 0,
+    val kind: MarkerKind = MarkerKind.PEAK,
+)
+
+/**
+ * Source de sommets. M0 : jeu de demonstration.
+ * M1 : implementation SQLite sur la base europeenne embarquee.
+ */
+interface PeakSource {
+    fun peaksWithin(latDeg: Double, lonDeg: Double, radiusKm: Double): List<Peak>
+
+    /** Recherche par préfixe de nom NORMALISÉ (voir normalizeName). */
+    fun searchByName(normalizedPrefix: String, limit: Int): List<Peak>
+}
+
+/** Normalisation : minuscules + accents retirés (« Écrins » -> « ecrins »). */
+fun normalizeName(s: String): String =
+    java.text.Normalizer
+        .normalize(s.lowercase().trim(), java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "")

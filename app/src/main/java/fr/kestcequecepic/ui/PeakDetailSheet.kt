@@ -1,0 +1,132 @@
+package fr.kestcequecepic.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import fr.kestcequecepic.core.wrap180
+import fr.kestcequecepic.data.PeakSight
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * Fiche detail d'un sommet, affichee en bas de l'ecran quand on tape
+ * une etiquette. Reste au-dessus de la camera, se ferme par ✕ ou en
+ * tapant ailleurs. Le coeur ajoute/retire le sommet des favoris.
+ */
+@Composable
+fun PeakDetailSheet(
+    sight: PeakSight,
+    myAltM: Double,
+    isManualPosition: Boolean,
+    cameraAzDeg: Double?,
+    favorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(12.dp)
+            .navigationBarsPadding(),
+        color = Color(0xE60F1B20),
+        contentColor = Color(0xFFE2EDE9),
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    sight.peak.name,
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onToggleFavorite) {
+                    Icon(
+                        if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                        contentDescription = "Favori",
+                        tint = if (favorite) Color(0xFF7FD4A8) else Color(0xFFB9C7C4),
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = "Fermer",
+                        tint = Color(0xFFB9C7C4),
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+
+            DetailRow(
+                "Altitude du sommet",
+                if (sight.peak.eleM > 0) "${fmtInt(sight.peak.eleM)} m" else "—",
+            )
+            DetailRow(
+                if (isManualPosition) "Mon altitude (manuelle)" else "Mon altitude (GPS)",
+                if (myAltM > 1.0) "${fmtInt(myAltM.roundToInt())} m" else "—",
+            )
+            DetailRow(
+                "Dénivelé (sommet − moi)",
+                if (sight.dEleM != 0) "Δ%+d m".format(sight.dEleM) else "—",
+            )
+            DetailRow("Distance à vol d'oiseau", "%.1f km".format(sight.groundDistKm))
+            DetailRow("Azimut", "%.0f° (%s)".format(sight.azDeg, octant(sight.azDeg)))
+            DetailRow("Élévation angulaire", "%+.1f°".format(sight.elDeg))
+            cameraAzDeg?.let { camAz ->
+                val delta = wrap180(sight.azDeg - camAz)
+                val direction = when {
+                    abs(delta) < 4.0 -> "en face ✓"
+                    delta > 0 -> "→ %d° à droite".format(abs(delta).roundToInt())
+                    else -> "← %d° à gauche".format(abs(delta).roundToInt())
+                }
+                DetailRow("Direction de visée", direction)
+            }
+            DetailRow(
+                "Coordonnées",
+                "${fmtCoord(sight.peak.latDeg, "N", "S")} · ${fmtCoord(sight.peak.lonDeg, "E", "O")}",
+            )
+        }
+    }
+}
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall,
+            color = Color(0xFFB9C7C4),
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+}

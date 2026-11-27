@@ -1,0 +1,116 @@
+"""M1 : construction de la base SQLite embarquee depuis les tuiles Overpass.
+
+Entree : data-pipeline/raw/europe_tiles/*.json
+Sortie : data-pipeline/out/peaks_europe.db
+
+Schema :
+  peaks(id INTEGER PRIMARY KEY, name TEXT NOT NULL, lat REAL, lon REAL, ele INTEGER)
+  index couvrant (lat, lon, ele) pour les requetes par boite englobante.
+
+Donnees (c) les contributeurs OpenStreetMap, licence ODbL.
+"""
+import json
+import pathlib
+import re
+import sqlite3
+import unicodedata
+
+RAW = pathlib.Path(r"C:\Users\Lui\KEstCeQueCePic\data-pipeline\raw\europe_tiles")
+OUT = pathlib.Path(r"C:\Users\Lui\KEstCeQueCePic\data-pipeline\out\peaks_europe.db")
+
+ELE_RE = re.compile(r"\s*(-?\d+(?:[.,]\d+)?)")
+
+
+def parse_ele(value):
+    """'4808' -> 4808 ; '4 808 m' -> 4808 ; None/invalide -> None."""
+    if value is None:
+        return None
+    match = ELE_RE.match(str(value))
+    if not match:
+        return None
+    try:
+        return int(float(match.group(1).replace(",", ".")))
+    except ValueError:
+        return None
+
+
+def norm_name(name):
+    """Minuscules + accents retires : recherche insensible a la casse/diacritiques."""
+    nfd = unicodedata.normalize("NFD", name.lower().strip())
+    return "".join(ch for ch in nfd if not unicodedata.combining(ch))
+
+
+def main():
+    files = sorted(RAW.glob("t_*.json"))
+    if not files:
+        raise SystemExit(f"Aucune tuile trouvee dans {RAW}")
+
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    if OUT.exists():
+        OUT.unlink()
+
+    con = sqlite3.connect(OUT)
+    con.execute("PRAGMA page_size=4096")
+    con.execute("PRAGMA journal_mode=OFF")
+    con.executescript(
+        """
+        CREATE TABLE peaks(
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            name_norm TEXT NOT NULL,
+            lat REAL NOT NULL,
+            lon REAL NOT NULL,
+            ele INTEGER
+        );
+        CREATE INDEX idx_peaks_bbox ON peaks(lat, lon, ele);
+        CREATE INDEX idx_peaks_name ON peaks(name_norm);
+        """
+    )
+
+    total = 0
+    bad = []
+    for i, path in enumerate(files, 1):
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (json.JSONDecodeError, UnicodeDecodeError, OSError):
+            bad.append(path.name)
+            continue
+        rows = []
+        for el in data.get("elements", []):
+            tags = el.get("tags") or {}
+            name = tags.get("name")
+            if not name:
+                continue
+            rows.append(
+                (el["id"], name, norm_name(name), el["lat"], el["lon"], parse_ele(tags.get("ele")))
+            )
+        con.executemany(
+            "INSERT OR IGNORE INTO peaks(id, name, name_norm, lat, lon, ele) VALUES(?,?,?,?,?,?)",
+            rows,
+        )
+        total += len(rows)
+        if i % 25 == 0:
+            print(f"  {i}/{len(files)} tuiles, {total} lignes", flush=True)
+
+    con.commit()
+    con.execute("VACUUM")
+    con.commit()
+
+    count = con.execute("SELECT COUNT(*) FROM peaks").fetchone()[0]
+    with_ele = con.execute("SELECT COUNT(*) FROM peaks WHERE ele IS NOT NULL").fetchone()[0]
+    con.close()
+
+    size_mb = OUT.stat().st_size / 1024 / 1024
+    print(f"Base ecrite : {OUT}")
+    print(f"  sommets uniques : {count}")
+    print(f"  avec altitude   : {with_ele}")
+    print(f"  taille          : {size_mb:.1f} Mo")
+    if bad:
+        print(f"  AVERTISSEMENT : {len(bad)} tuiles illisibles ignorees (relancer fetch) :")
+        for name in bad[:10]:
+            print("   ", name)
+
+
+if __name__ == "__main__":
+    main()

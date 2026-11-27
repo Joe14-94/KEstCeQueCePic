@@ -1,0 +1,256 @@
+package fr.kestcequecepic.ui
+
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import fr.kestcequecepic.core.OrientationAngles
+import fr.kestcequecepic.core.wrap180
+import fr.kestcequecepic.core.wrap360
+import fr.kestcequecepic.data.MarkerKind
+import fr.kestcequecepic.data.PeakSight
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.max
+
+/**
+ * « Photographier la vue » : grave la superposition AR (boussole, horizon,
+ * étiquettes) sur la photo capturée par la caméra, puis enregistre dans la
+ * galerie. 100 % local, aucune autorisation supplémentaire.
+ *
+ * Alignement : la photo (4:3) est recadrée au centre selon l'aspect de
+ * l'écran, exactement comme le fait l'aperçu (FILL_CENTER) — la superposition
+ * calquée reste donc juste, zoom compris.
+ */
+object PhotoSaver {
+
+    /**
+     * @return message descriptif du résultat (chemin ou erreur).
+     */
+    fun saveWithOverlay(
+        context: Context,
+        photo: Bitmap,
+        rotationDegrees: Int,
+        screenW: Float,
+        screenH: Float,
+        angles: OrientationAngles,
+        hFovDeg: Double,
+        sights: List<PeakSight>,
+        metrics: OverlayMetrics,
+    ): String {
+        // 1. Redressement (le capteur sort en paysage, rotationDegrees l'explique).
+        var bitmap = photo
+        if (rotationDegrees != 0) {
+            val matrix = Matrix().apply { postRotate(rotationDegrees.toFloat()) }
+            bitmap = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+        }
+
+        // 2. Recadrage central à l'aspect de l'écran (mimique du FILL_CENTER de l'aperçu).
+        val targetAspect = screenW / screenH
+        val photoAspect = bitmap.width.toFloat() / bitmap.height.toFloat()
+        val crop = if (photoAspect > targetAspect) {
+            val cropW = (bitmap.height * targetAspect).toInt()
+            val left = (bitmap.width - cropW) / 2
+            Bitmap.createBitmap(bitmap, left, 0, cropW, bitmap.height)
+        } else {
+            val cropH = (bitmap.width / targetAspect).toInt()
+            val top = (bitmap.height - cropH) / 2
+            Bitmap.createBitmap(bitmap, 0, top, bitmap.width, cropH)
+        }
+
+        // 3. Composition : photo + superposition (échelle = cropW / screenW).
+        val out = Bitmap.createBitmap(crop.width, crop.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawBitmap(crop, 0f, 0f, null)
+        val scale = crop.width / screenW
+        canvas.save()
+        canvas.scale(scale, scale)
+        OverlayBitmapRenderer.draw(
+            canvas = canvas,
+            w = screenW,
+            h = screenH,
+            centerAz = angles.azimuthDeg,
+            centerEl = -angles.pitchDeg,
+            hFovDeg = hFovDeg,
+            sights = sights,
+            metrics = metrics,
+        )
+        canvas.restore()
+
+        // 4. Enregistrement (MediaStore sans permission sur API 29+).
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val name = "KEstCeQueCePic_$stamp.jpg"
+        return try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                    put(
+                        MediaStore.Images.Media.RELATIVE_PATH,
+                        Environment.DIRECTORY_PICTURES + "/KEstCeQueCePic",
+                    )
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+                val resolver = context.contentResolver
+                val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: return "Échec : galerie indisponible"
+                resolver.openOutputStream(uri)?.use { out.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                "Photo enregistrée dans Pictures/KEstCeQueCePic"
+            } else {
+                val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "KEstCeQueCePic")
+                dir.mkdirs()
+                val file = File(dir, name)
+                file.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+                "Photo enregistrée : ${file.absolutePath}"
+            }
+        } catch (e: Exception) {
+            "Échec de l'enregistrement : ${e.message}"
+        }
+    }
+}
+
+/**
+ * Rendu de la superposition sur un android.graphics.Canvas (photos).
+ * Miroir de PeakOverlay, indépendant de Compose, réutilise subText().
+ */
+object OverlayBitmapRenderer {
+
+    fun draw(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        centerAz: Double,
+        centerEl: Double,
+        hFovDeg: Double,
+        sights: List<PeakSight>,
+        metrics: OverlayMetrics,
+    ) {
+        if (w <= 0f || h <= 0f) return
+        val m = metrics
+        val pxPerDeg = (w / hFovDeg).toFloat()
+
+        val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.DEFAULT_BOLD
+            textAlign = Paint.Align.CENTER
+        }
+        val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            typeface = Typeface.DEFAULT_BOLD
+            textSize = m.nameFontSizePx
+        }
+        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFB9C7C4.toInt()
+            textSize = m.subFontSizePx
+        }
+
+        // --- Horizon ---
+        val horizonY = h / 2f - (0.0 - centerEl).toFloat() * pxPerDeg
+        if (horizonY in -80f..(h + 80f)) {
+            linePaint.color = 0x38FFFFFF
+            linePaint.strokeWidth = w / 900f
+            canvas.drawLine(0f, horizonY, w, horizonY, linePaint)
+        }
+
+        // --- Ruban de boussole ---
+        var az = ceil((centerAz - hFovDeg / 2.0) / 15.0) * 15.0
+        textPaint.textSize = m.compassFontSizePx
+        textPaint.color = 0xFFFFC178.toInt()
+        while (az <= centerAz + hFovDeg / 2.0) {
+            val x = w / 2f + wrap180(az - centerAz).toFloat() * pxPerDeg
+            val major = (((az % 90.0) + 360.0) % 360.0) == 0.0
+            val tickH = if (major) h * 0.018f else h * 0.009f
+            linePaint.color = if (major) 0xCCFFFFFF.toInt() else 0x59FFFFFF
+            linePaint.strokeWidth = if (major) w / 400f else w / 800f
+            canvas.drawLine(x, 0f, x, tickH, linePaint)
+            if (major) {
+                val label = when (((az % 360.0) + 360.0) % 360.0) {
+                    0.0 -> "N"
+                    90.0 -> "E"
+                    180.0 -> "S"
+                    270.0 -> "O"
+                    else -> null
+                }
+                if (label != null) {
+                    canvas.drawText(label, x, tickH + m.compassFontSizePx * 1.3f, textPaint)
+                }
+            }
+            az += 15.0
+        }
+
+        // --- Sommets (ordre d'importance fourni par l'appelant) ---
+        val occupied = ArrayList<RectF>(sights.size)
+        for (sight in sights) {
+            val dx = wrap180(sight.azDeg - centerAz)
+            if (abs(dx) > hFovDeg / 2.0 + 6.0) continue
+            val px = w / 2f + dx.toFloat() * pxPerDeg
+            val py = h / 2f - (sight.elDeg - centerEl).toFloat() * pxPerDeg
+            if (py !in -60f..(h + 60f)) continue
+
+            val sub = subText(sight)
+            val nameW = namePaint.measureText(sight.peak.name)
+            val subW = subPaint.measureText(sub)
+            val boxW = max(nameW, subW)
+            val boxH = namePaint.fontSpacing + subPaint.fontSpacing
+            val stemTop = py - m.stemLenPx
+            val topLeftX = px + m.labelGapPx
+            val topLeftY = stemTop - boxH
+            val box = RectF(topLeftX, topLeftY, topLeftX + boxW, topLeftY + boxH)
+            if (occupied.any { box.intersects(it.left, it.top, it.right, it.bottom) }) continue
+            occupied.add(box)
+
+            val (stemColor, dotColor) = when (sight.kind) {
+                MarkerKind.PEAK -> 0xE6FFFFFF.toInt() to 0xFFFFC178.toInt()
+                MarkerKind.FAVORITE -> 0xF27FD4A8.toInt() to 0xFF7FD4A8.toInt()
+                MarkerKind.CUSTOM -> 0xF26EC1FF.toInt() to 0xFF6EC1FF.toInt()
+            }
+            linePaint.color = stemColor
+            linePaint.strokeWidth = w / 600f
+            canvas.drawLine(px, py - m.stemStartGapPx, px, stemTop, linePaint)
+            val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dotColor }
+            canvas.drawCircle(px, py, m.dotRadiusPx * 1.4f, dotPaint)
+
+            canvas.drawText(sight.peak.name, topLeftX, topLeftY + namePaint.fontSpacing * 0.9f, namePaint)
+            canvas.drawText(
+                sub,
+                topLeftX,
+                topLeftY + namePaint.fontSpacing + subPaint.fontSpacing * 0.9f,
+                subPaint,
+            )
+        }
+
+        // --- Attribution ODbL (obligatoire pour les donnees OpenStreetMap) ---
+        val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xB3FFFFFF.toInt()
+            textSize = m.subFontSizePx * 0.95f
+        }
+        val footer = "KEstCeQueCePic · © contributeurs OpenStreetMap (ODbL)"
+        val footerW = footerPaint.measureText(footer)
+        val pad = m.subFontSizePx * 0.6f
+        val bgPaint = Paint().apply { color = 0x66000000 }
+        val bottomMargin = m.subFontSizePx * 2.2f
+        canvas.drawRect(
+            pad,
+            h - bottomMargin - footerPaint.fontSpacing - pad,
+            pad + footerW + pad,
+            h - bottomMargin,
+            bgPaint,
+        )
+        canvas.drawText(footer, pad + pad / 2, h - bottomMargin - pad, footerPaint)
+    }
+}

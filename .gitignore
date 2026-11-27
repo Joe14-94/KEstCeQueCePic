@@ -1,0 +1,10 @@
+.gradle/
+build/
+local.properties
+tools/
+data-pipeline/raw/
+data-pipeline/out/
+.idea/
+*.iml
+captures/
+.cxx/
