@@ -22,7 +22,7 @@ class BundledPeakSource private constructor(
         val cosLat = cos(Math.toRadians(latDeg))
 
         val cursor = db.rawQuery(
-            "SELECT id, name, lat, lon, ele FROM peaks " +
+            "SELECT id, name, name_fr, lat, lon, ele FROM peaks " +
                 "WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?",
             arrayOf(
                 (latDeg - dLat), (latDeg + dLat),
@@ -52,10 +52,10 @@ class BundledPeakSource private constructor(
             .replace("_", "\\_")
         if (escaped.isEmpty()) return emptyList()
         val cursor = db.rawQuery(
-            "SELECT id, name, lat, lon, ele FROM peaks " +
-                "WHERE name_norm LIKE ? ESCAPE '\\' " +
+            "SELECT id, name, name_fr, lat, lon, ele FROM peaks " +
+                "WHERE name_norm LIKE ? ESCAPE '\\' OR name_fr_norm LIKE ? ESCAPE '\\' " +
                 "ORDER BY LENGTH(name_norm), name_norm LIMIT ?",
-            arrayOf(escaped + "%", limit.toString()),
+            arrayOf(escaped + "%", escaped + "%", limit.toString()),
         )
         val result = ArrayList<Peak>(limit)
         cursor.use {
@@ -69,9 +69,10 @@ class BundledPeakSource private constructor(
     private fun readPeak(cursor: android.database.Cursor): Peak = Peak(
         id = cursor.getLong(0),
         name = cursor.getString(1),
-        latDeg = cursor.getDouble(2),
-        lonDeg = cursor.getDouble(3),
-        eleM = cursor.getInt(4),
+        nameFr = cursor.getString(2)?.takeIf { it.isNotBlank() },
+        latDeg = cursor.getDouble(3),
+        lonDeg = cursor.getDouble(4),
+        eleM = cursor.getInt(5),
     )
 
     companion object {

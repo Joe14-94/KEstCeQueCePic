@@ -220,7 +220,7 @@ object OverlayBitmapRenderer {
             if (py !in -60f..(h + 60f)) continue
 
             val sub = subText(sight)
-            val nameW = namePaint.measureText(sight.peak.name)
+            val nameW = namePaint.measureText(sight.displayName)
             val subW = subPaint.measureText(sub)
             val boxW = max(nameW, subW)
             val boxH = namePaint.fontSpacing + subPaint.fontSpacing
@@ -242,7 +242,7 @@ object OverlayBitmapRenderer {
             val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dotColor }
             canvas.drawCircle(px, py, m.dotRadiusPx * 1.4f, dotPaint)
 
-            canvas.drawText(sight.peak.name, topLeftX, topLeftY + namePaint.fontSpacing * 0.9f, namePaint)
+            canvas.drawText(sight.displayName, topLeftX, topLeftY + namePaint.fontSpacing * 0.9f, namePaint)
             canvas.drawText(
                 sub,
                 topLeftX,

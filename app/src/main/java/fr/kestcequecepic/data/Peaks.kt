@@ -7,6 +7,8 @@ data class Peak(
     val latDeg: Double,
     val lonDeg: Double,
     val eleM: Int,
+    /** Nom français si OpenStreetMap le fournit (name:fr), sinon null. */
+    val nameFr: String? = null,
 )
 
 /** Type de marqueur : sommet, sommet favori, ou point personnel (waypoint). */
@@ -31,6 +33,8 @@ data class PeakSight(
     /** Dénivelé sommet − ma position (m). 0 = inconnu (altitude absente). */
     val dEleM: Int = 0,
     val kind: MarkerKind = MarkerKind.PEAK,
+    /** Nom affiché selon la préférence de langue (local ou français). */
+    val displayName: String = peak.name,
 )
 
 /**

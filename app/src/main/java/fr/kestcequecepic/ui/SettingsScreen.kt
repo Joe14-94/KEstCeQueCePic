@@ -79,6 +79,25 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
+            SectionTitle("Noms des sommets")
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                listOf("Locaux", "Français").forEachIndexed { index, label ->
+                    SegmentedButton(
+                        selected = settings.nameLanguage == index,
+                        onClick = { vm.setNameLanguage(index) },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = 2),
+                    ) {
+                        Text(label)
+                    }
+                }
+            }
+            Text(
+                "« Locaux » affiche le nom du pays d'origine (ex. Matterhorn) ; " +
+                    "« Français » le nom français quand OpenStreetMap le connaît (ex. Cervin).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
             SectionTitle("Boussole")
             Text(
                 "La déclinaison magnétique est corrigée automatiquement (modèle WMM2025). " +
@@ -105,6 +124,14 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 checked = settings.keepScreenOn,
                 onCheckedChange = { vm.setKeepScreenOn(it) },
             )
+            if (vm.hasBaroSensor) {
+                SettingSwitch(
+                    label = "Altitude barométrique",
+                    hint = "Affine l'altitude GPS avec le baromètre du téléphone (±5 m au lieu de ±30 m) — dénivelés Δ plus précis.",
+                    checked = settings.baroAltitude,
+                    onCheckedChange = { vm.setUseBaroAltitude(it) },
+                )
+            }
             SettingSwitch(
                 label = "Luminosité maximale",
                 hint = "Force la luminosité à 100 % pendant la vue caméra (plein soleil).",

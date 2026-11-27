@@ -24,6 +24,8 @@ object SettingsKeys {
     val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
     val MAX_BRIGHTNESS = booleanPreferencesKey("max_brightness")
     val COMPASS_OFFSET_DEG = floatPreferencesKey("compass_offset_deg")
+    val NAME_LANGUAGE = intPreferencesKey("name_language") // 0 = local, 1 = francais
+    val BARO_ALTITUDE = booleanPreferencesKey("baro_altitude") // active par defaut si capteur
     val FAVORITES_JSON = stringPreferencesKey("favorites_json")
 }
 
@@ -43,12 +45,16 @@ suspend fun Context.setUiSettings(
     keepScreenOn: Boolean? = null,
     maxBrightness: Boolean? = null,
     compassOffsetDeg: Double? = null,
+    nameLanguage: Int? = null,
+    useBaroAltitude: Boolean? = null,
 ) {
     settingsStore.edit { p ->
         labelDensity?.let { p[SettingsKeys.LABEL_DENSITY] = it }
         keepScreenOn?.let { p[SettingsKeys.KEEP_SCREEN_ON] = it }
         maxBrightness?.let { p[SettingsKeys.MAX_BRIGHTNESS] = it }
         compassOffsetDeg?.let { p[SettingsKeys.COMPASS_OFFSET_DEG] = it.toFloat() }
+        nameLanguage?.let { p[SettingsKeys.NAME_LANGUAGE] = it }
+        useBaroAltitude?.let { p[SettingsKeys.BARO_ALTITUDE] = it }
     }
 }
 

@@ -3,8 +3,10 @@ package fr.kestcequecepic.ui
 import android.Manifest
 import android.app.Activity
 import android.content.Context
+import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
+import android.view.Surface
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -60,7 +62,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -134,11 +138,21 @@ fun CameraScreen(
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val dataSource by vm.dataSource.collectAsStateWithLifecycle()
     val gpsEnabled by vm.gpsEnabled.collectAsStateWithLifecycle()
+    val baroAlt by vm.baroAltitudeM.collectAsStateWithLifecycle()
 
     val textMeasurer = rememberTextMeasurer()
     val metrics = rememberOverlayMetrics()
     val scope = rememberCoroutineScope()
     var screenSize by remember { mutableStateOf(IntSize.Zero) }
+
+    // Orientation de l'ecran : suit l'auto-rotation du systeme (portrait et
+    // paysage). La rotation declenche le remappage des axes capteurs et le
+    // recalcul du FOV (les axes du capteur photo ne sont pas carres).
+    val configuration = LocalConfiguration.current
+    val displayRotation =
+        LocalView.current.display?.rotation ?: Surface.ROTATION_0
+    val isLandscape =
+        configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     // Reglages ecran : garder allume + luminosite max (restaures en sortie).
     DisposableEffect(settings.keepScreenOn, settings.maxBrightness) {
@@ -161,15 +175,25 @@ fun CameraScreen(
     // Zoom numerique (CameraX) + lampe torche.
     var cameraControl by remember { mutableStateOf<CameraControl?>(null) }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
-    var baseHfovDeg by remember { mutableStateOf(62.0) }
+    var baseFovPortraitDeg by remember { mutableStateOf(62.0) }
+    var baseFovLandscapeDeg by remember { mutableStateOf(62.0) }
     var zoomRatio by remember { mutableStateOf(1f) }
     var torchOn by remember { mutableStateOf(false) }
+
+    // Rotation d'ecran : axes capteurs + rotation cible des captures photo.
+    LaunchedEffect(configuration, displayRotation) {
+        vm.onDisplayRotationChanged(displayRotation)
+        imageCapture?.targetRotation = displayRotation
+    }
 
     // Azimut vrai = azimut magnetique - declinaison - decalage manuel.
     val trueAzimuth =
         wrap360(angles.azimuthDeg - declination - settings.compassOffsetDeg)
     val correctedAngles = OrientationAngles(trueAzimuth, angles.pitchDeg, angles.rollDeg)
 
+    // FOV horizontal selon l'orientation : en portrait, la largeur ecran
+    // correspond a la hauteur du capteur ; en paysage, a sa largeur.
+    val baseHfovDeg = if (isLandscape) baseFovLandscapeDeg else baseFovPortraitDeg
     val effectiveHfovDeg =
         2.0 * Math.toDegrees(atan(tan(Math.toRadians(baseHfovDeg) / 2.0) / zoomRatio))
     val overlayMetrics = remember(metrics, effectiveHfovDeg) {
@@ -264,9 +288,10 @@ fun CameraScreen(
     ) {
         if (cameraGranted) {
             CameraPreview(
-                onReady = { control, fovDeg, capture ->
+                onReady = { control, fovPortrait, fovLandscape, capture ->
                     cameraControl = control
-                    baseHfovDeg = fovDeg
+                    baseFovPortraitDeg = fovPortrait
+                    baseFovLandscapeDeg = fovLandscape
                     imageCapture = capture
                 },
             )
@@ -308,15 +333,23 @@ fun CameraScreen(
             }
         }
         liveSight?.let { sel ->
+            val altSource = when {
+                position?.isManual == true -> "manuelle"
+                settings.baroAltitude && baroAlt != null -> "barométrique"
+                else -> "GPS"
+            }
+            // En paysage, la fiche ne couvre que 65 % de la largeur pour
+            // laisser la vue camera lisible.
+            val sheetWidth = if (isLandscape) Modifier.fillMaxWidth(0.65f) else Modifier
             PeakDetailSheet(
                 sight = sel,
                 myAltM = position?.altM ?: 0.0,
-                isManualPosition = position?.isManual == true,
+                myAltSource = altSource,
                 cameraAzDeg = if (position != null) trueAzimuth else null,
                 favorite = isCurrentFavorite,
                 onToggleFavorite = { vm.toggleFavorite(sel.peak) },
                 onDismiss = { onSelectSight(null) },
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier.align(Alignment.BottomCenter).then(sheetWidth),
             )
         }
         if (cameraGranted) {
@@ -367,12 +400,13 @@ private fun hasPermission(context: Context, permission: String): Boolean =
 
 /**
  * Apercu camera arriere via CameraX. Signale le controle de zoom, le FOV
- * horizontal reel du capteur (portrait) et le cas ImageCapture des la liaison.
+ * horizontal reel du capteur pour CHACUNE des orientations (le capteur n'est
+ * pas carre), et le cas ImageCapture des la liaison.
  */
 @OptIn(ExperimentalCamera2Interop::class)
 @Composable
 private fun CameraPreview(
-    onReady: (CameraControl?, Double, ImageCapture?) -> Unit,
+    onReady: (CameraControl?, Double, Double, ImageCapture?) -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -400,8 +434,11 @@ private fun CameraPreview(
                         imageCapture,
                     )
 
-                    // FOV reel du capteur (portrait : largeur ecran = hauteur capteur).
-                    var baseFovDeg = 62.0
+                    // FOV reel du capteur, par orientation : en portrait la
+                    // largeur ecran correspond a la hauteur du capteur, en
+                    // paysage a sa largeur.
+                    var fovPortraitDeg = 62.0
+                    var fovLandscapeDeg = 62.0
                     runCatching {
                         val info = Camera2CameraInfo.from(camera.cameraInfo)
                         val focal = info
@@ -413,12 +450,15 @@ private fun CameraPreview(
                             CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE,
                         )
                         if (focal != null && sensor != null && focal > 0f) {
-                            baseFovDeg = Math.toDegrees(
+                            fovPortraitDeg = Math.toDegrees(
                                 (2.0 * atan(sensor.height / (2.0 * focal))).toDouble(),
+                            )
+                            fovLandscapeDeg = Math.toDegrees(
+                                (2.0 * atan(sensor.width / (2.0 * focal))).toDouble(),
                             )
                         }
                     }
-                    onReady(camera.cameraControl, baseFovDeg, imageCapture)
+                    onReady(camera.cameraControl, fovPortraitDeg, fovLandscapeDeg, imageCapture)
                 }
             },
             ContextCompat.getMainExecutor(context),

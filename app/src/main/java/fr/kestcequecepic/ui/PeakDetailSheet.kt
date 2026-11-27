@@ -37,7 +37,7 @@ import kotlin.math.roundToInt
 fun PeakDetailSheet(
     sight: PeakSight,
     myAltM: Double,
-    isManualPosition: Boolean,
+    myAltSource: String, // "manuelle", "GPS" ou "barométrique"
     cameraAzDeg: Double?,
     favorite: Boolean,
     onToggleFavorite: () -> Unit,
@@ -56,7 +56,7 @@ fun PeakDetailSheet(
         Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    sight.peak.name,
+                    sight.displayName,
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f),
                 )
@@ -82,7 +82,7 @@ fun PeakDetailSheet(
                 if (sight.peak.eleM > 0) "${fmtInt(sight.peak.eleM)} m" else "—",
             )
             DetailRow(
-                if (isManualPosition) "Mon altitude (manuelle)" else "Mon altitude (GPS)",
+                "Mon altitude ($myAltSource)",
                 if (myAltM > 1.0) "${fmtInt(myAltM.roundToInt())} m" else "—",
             )
             DetailRow(

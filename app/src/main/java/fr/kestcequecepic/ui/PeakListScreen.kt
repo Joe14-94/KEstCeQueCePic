@@ -164,7 +164,7 @@ private fun PeakRow(
                 .padding(start = 12.dp),
         ) {
             Text(
-                sight.peak.name,
+                sight.displayName,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Bold,
             )

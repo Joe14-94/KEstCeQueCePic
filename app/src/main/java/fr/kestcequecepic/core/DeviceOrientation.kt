@@ -5,6 +5,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.view.Surface
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -60,6 +61,15 @@ class DeviceOrientation(context: Context) {
     private var lastAcceptNs = 0L
     private var lastMagEmitMs = 0L
 
+    /** Rotation d'ecran courante (Surface.ROTATION_0/90/180/270). */
+    @Volatile
+    private var displayRotation = Surface.ROTATION_0
+
+    /** Appelee par l'interface quand l'orientation de l'ecran change. */
+    fun onDisplayRotationChanged(rotation: Int) {
+        displayRotation = rotation
+    }
+
     private val listener = object : SensorEventListener {
         private val rotation = FloatArray(9)
         private val remapped = FloatArray(9)
@@ -72,14 +82,16 @@ class DeviceOrientation(context: Context) {
             lastAcceptNs = now
 
             SensorManager.getRotationMatrixFromVector(rotation, event.values)
-            // Portrait : on remappe l'axe Y ecran vers Z pour aligner sur la camera arriere.
-            if (!SensorManager.remapCoordinateSystem(
-                    rotation,
-                    SensorManager.AXIS_X,
-                    SensorManager.AXIS_Z,
-                    remapped,
-                )
-            ) {
+            // Remappage selon l'orientation de l'ecran (table standard des
+            // applications boussole-camera) : l'azimut reste la direction de
+            // visee de la camera, portrait comme paysage.
+            val (axisX, axisY) = when (displayRotation) {
+                Surface.ROTATION_90 -> SensorManager.AXIS_Y to SensorManager.AXIS_MINUS_Z
+                Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Z
+                Surface.ROTATION_270 -> SensorManager.AXIS_MINUS_Y to SensorManager.AXIS_Z
+                else -> SensorManager.AXIS_X to SensorManager.AXIS_Z
+            }
+            if (!SensorManager.remapCoordinateSystem(rotation, axisX, axisY, remapped)) {
                 return
             }
             SensorManager.getOrientation(remapped, orientation)

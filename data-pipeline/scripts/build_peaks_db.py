@@ -57,13 +57,16 @@ def main():
         CREATE TABLE peaks(
             id INTEGER PRIMARY KEY,
             name TEXT NOT NULL,
+            name_fr TEXT,
             name_norm TEXT NOT NULL,
+            name_fr_norm TEXT,
             lat REAL NOT NULL,
             lon REAL NOT NULL,
             ele INTEGER
         );
         CREATE INDEX idx_peaks_bbox ON peaks(lat, lon, ele);
         CREATE INDEX idx_peaks_name ON peaks(name_norm);
+        CREATE INDEX idx_peaks_name_fr ON peaks(name_fr_norm);
         """
     )
 
@@ -82,11 +85,26 @@ def main():
             name = tags.get("name")
             if not name:
                 continue
+            # Nom francais quand OpenStreetMap le fournit (name:fr),
+            # sinon None — l'affichage retombera sur le nom local.
+            name_fr = tags.get("name:fr")
+            if not name_fr:
+                name_fr = None
             rows.append(
-                (el["id"], name, norm_name(name), el["lat"], el["lon"], parse_ele(tags.get("ele")))
+                (
+                    el["id"],
+                    name,
+                    name_fr,
+                    norm_name(name),
+                    norm_name(name_fr) if name_fr else None,
+                    el["lat"],
+                    el["lon"],
+                    parse_ele(tags.get("ele")),
+                )
             )
         con.executemany(
-            "INSERT OR IGNORE INTO peaks(id, name, name_norm, lat, lon, ele) VALUES(?,?,?,?,?,?)",
+            "INSERT OR IGNORE INTO peaks(id, name, name_fr, name_norm, name_fr_norm, lat, lon, ele) "
+            "VALUES(?,?,?,?,?,?,?,?)",
             rows,
         )
         total += len(rows)

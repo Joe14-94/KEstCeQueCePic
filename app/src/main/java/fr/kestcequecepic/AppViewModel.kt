@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import fr.kestcequecepic.core.BaroAltitude
 import fr.kestcequecepic.core.DeviceOrientation
 import fr.kestcequecepic.core.GeoMath
 import fr.kestcequecepic.core.LocationTracker
@@ -62,6 +63,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val orientationSensor = DeviceOrientation(app)
     private val tracker = LocationTracker(app)
+    private val baro = BaroAltitude(app)
+
+    /** Vrai si le telephone possede un barometre. */
+    val hasBaroSensor: Boolean = baro.hasSensor
+
+    /** Altitude barometrique ancoree sur le GPS (m), ou null tant que non ancoree. */
+    val baroAltitudeM: StateFlow<Double?> = baro.altitudeM
 
     // --- Source de donnees : ouverture explicite, etats visibles ---
 
@@ -105,9 +113,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Vrai si le nord est magnetique (vecteur de rotation complet). */
     val hasAbsoluteNorth: Boolean = orientationSensor.hasAbsoluteNorth
 
-    fun startOrientation() = orientationSensor.start()
+    /** Signale la rotation d'ecran au capteur (mode paysage : axes remappes). */
+    fun onDisplayRotationChanged(screenRotation: Int) =
+        orientationSensor.onDisplayRotationChanged(screenRotation)
 
-    fun stopOrientation() = orientationSensor.stop()
+    fun startOrientation() {
+        orientationSensor.start()
+        baro.start()
+    }
+
+    fun stopOrientation() {
+        orientationSensor.stop()
+        baro.stop()
+    }
 
     /** Incremente apres chaque changement de permission pour relancer le flux GPS. */
     val permissionTick = MutableStateFlow(0)
@@ -119,6 +137,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val keepScreenOn: Boolean = false,
         val maxBrightness: Boolean = false,
         val compassOffsetDeg: Double = 0.0,
+        val nameLanguage: Int = 0, // 0 = local, 1 = francais
+        val baroAltitude: Boolean = true,
     )
 
     val settings: StateFlow<AppSettings> = app.settingsStore.data
@@ -129,6 +149,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 p[SettingsKeys.KEEP_SCREEN_ON] ?: false,
                 p[SettingsKeys.MAX_BRIGHTNESS] ?: false,
                 (p[SettingsKeys.COMPASS_OFFSET_DEG] ?: 0f).toDouble(),
+                p[SettingsKeys.NAME_LANGUAGE] ?: 0,
+                p[SettingsKeys.BARO_ALTITUDE] ?: true,
             )
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
@@ -154,6 +176,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setCompassOffset(deg: Double) {
         viewModelScope.launch {
             getApplication<Application>().setUiSettings(compassOffsetDeg = deg)
+        }
+    }
+
+    /** Langue d'affichage des noms : 0 = local, 1 = francais (name:fr OSM). */
+    fun setNameLanguage(lang: Int) {
+        viewModelScope.launch {
+            getApplication<Application>().setUiSettings(nameLanguage = lang)
+        }
+    }
+
+    fun setUseBaroAltitude(enabled: Boolean) {
+        viewModelScope.launch {
+            getApplication<Application>().setUiSettings(useBaroAltitude = enabled)
         }
     }
 
@@ -226,13 +261,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, ManualPos(false, 0.0, 0.0, 0f))
 
-    val position: StateFlow<Position?> = combine(manual, location) { m, gps ->
-        when {
-            m.enabled -> Position(m.lat, m.lon, m.altM.toDouble(), isManual = true, hasGpsFix = gps != null)
-            gps != null -> Position(gps.latitude, gps.longitude, gps.altitude, isManual = false, hasGpsFix = true)
-            else -> null
-        }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(10_000), null)
+    val position: StateFlow<Position?> =
+        combine(manual, location, baro.altitudeM, settings) { m, gps, baroAlt, s ->
+            when {
+                m.enabled -> Position(m.lat, m.lon, m.altM.toDouble(), isManual = true, hasGpsFix = gps != null)
+                gps != null -> {
+                    // Altitude barometrique si disponible (±5 m) sinon GPS (±30 m).
+                    val alt = if (s.baroAltitude && baroAlt != null) baroAlt else gps.altitude
+                    Position(gps.latitude, gps.longitude, alt, isManual = false, hasGpsFix = true)
+                }
+                else -> null
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(10_000), null)
 
     /**
      * Declinaison magnetique a la position courante (degres, positive = est).
@@ -283,16 +323,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (ds == DataSource.PREPARING_EUROPE) return emptyList()
 
         // Sommets + favoris/waypoints, angles precalcules une fois par position.
+        val nameLang = settings.nameLanguage
         val pool = peakSourceOrCreate()
             .peaksWithin(pos.latDeg, pos.lonDeg, RADIUS_KM)
-            .map { it.toSight(pos, MarkerKind.PEAK) } +
+            .map { it.toSight(pos, MarkerKind.PEAK, nameLang) } +
             favorites.mapNotNull { fav ->
                 val within = run {
                     val dx = (fav.lonDeg - pos.lonDeg) * 111.32 * Math.cos(Math.toRadians(pos.latDeg))
                     val dy = (fav.latDeg - pos.latDeg) * 111.32
                     dx * dx + dy * dy <= RADIUS_KM * RADIUS_KM
                 }
-                if (!within) null else fav.toSight(pos)
+                if (!within) null else fav.toSight(pos, nameLang)
             }
 
         // Selection : tout ce qui est proche + les plus hauts sommets au loin.
@@ -308,20 +349,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .sortedByDescending { it.peak.eleM } // ordre d'importance pour l'affichage
     }
 
-    private fun Peak.toSight(pos: Position, kind: MarkerKind = MarkerKind.PEAK): PeakSight {
+    private fun Peak.toSight(
+        pos: Position,
+        kind: MarkerKind = MarkerKind.PEAK,
+        nameLang: Int = 0,
+    ): PeakSight {
         val enu = GeoMath.enuOf(pos.latDeg, pos.lonDeg, pos.altM, latDeg, lonDeg, eleM.toDouble())
         val dEle = if (eleM > 0 && pos.altM > 1.0) (eleM - pos.altM).roundToInt() else 0
-        return PeakSight(this, enu.azimuthDeg, enu.elevationDeg, enu.groundDistM / 1000.0, dEle, kind)
+        val display = if (nameLang == 1 && !nameFr.isNullOrBlank()) nameFr!! else name
+        return PeakSight(
+            this,
+            enu.azimuthDeg,
+            enu.elevationDeg,
+            enu.groundDistM / 1000.0,
+            dEle,
+            kind,
+            display,
+        )
     }
 
-    private fun FavPoint.toSight(pos: Position): PeakSight =
+    private fun FavPoint.toSight(pos: Position, nameLang: Int = 0): PeakSight =
         Peak(
             id = id,
             name = name,
             latDeg = latDeg,
             lonDeg = lonDeg,
             eleM = eleM,
-        ).toSight(pos, if (custom) MarkerKind.CUSTOM else MarkerKind.FAVORITE)
+        ).toSight(pos, if (custom) MarkerKind.CUSTOM else MarkerKind.FAVORITE, nameLang)
 
     /** Recherche de sommet par prefixe de nom, avec angles et distances. */
     suspend fun searchSights(rawPrefix: String): List<PeakSight> {
@@ -329,11 +383,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (prefix.length < 2) return emptyList()
         return withContext(Dispatchers.Default) {
             val pos = position.value
+            val nameLang = settings.value.nameLanguage
             peakSourceOrCreate().searchByName(prefix, SEARCH_LIMIT).map { p ->
                 if (pos == null) {
                     PeakSight(p, 0.0, 0.0, 0.0, 0)
                 } else {
-                    p.toSight(pos)
+                    p.toSight(pos, nameLang = nameLang)
                 }
             }
         }
@@ -351,5 +406,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private const val SEARCH_LIMIT = 30
         private const val DISTURBANCE_THRESHOLD_MICRO_T = 15.0
         private val DISPLAY_CAPS = intArrayOf(80, 160, 260)
+    }
+
+    init {
+        // Re-ancre l'altitude barometrique sur chaque fix GPS (en fin de classe :
+        // le flux location doit etre initialise avant).
+        viewModelScope.launch {
+            location.collect { fix -> fix?.let { baro.reanchor(it.altitude) } }
+        }
     }
 }

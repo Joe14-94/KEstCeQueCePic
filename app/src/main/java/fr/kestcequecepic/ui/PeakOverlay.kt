@@ -121,7 +121,7 @@ fun layoutPeaks(
         val py = h / 2f - (sight.elDeg - centerEl).toFloat() * pxPerDeg
         if (py !in -60f..(h + 60f)) continue
 
-        val nameLayout = measureCached(measurer, sight.peak.name, m.nameStyle)
+        val nameLayout = measureCached(measurer, sight.displayName, m.nameStyle)
         val subLayout = measureCached(measurer, subText(sight), m.subStyle)
         val boxW = max(nameLayout.size.width, subLayout.size.width).toFloat()
         val boxH = (nameLayout.size.height + subLayout.size.height).toFloat()

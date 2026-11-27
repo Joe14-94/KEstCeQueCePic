@@ -26,8 +26,8 @@ object DemoPeaksSource : PeakSource {
         return dx * dx + dy * dy <= radiusKm * radiusKm
     }
 
-    private fun peak(id: Long, name: String, lat: Double, lon: Double, ele: Int) =
-        Peak(id, name, lat, lon, ele)
+    private fun peak(id: Long, name: String, lat: Double, lon: Double, ele: Int, nameFr: String? = null) =
+        Peak(id, name, lat, lon, ele, nameFr)
 
     val DEMO: List<Peak> = listOf(
         // Alpes
@@ -36,7 +36,7 @@ object DemoPeaksSource : PeakSource {
         peak(3, "Aiguille Verte", 45.9167, 6.9333, 4122),
         peak(4, "Dôme du Goûter", 45.8528, 6.8303, 4304),
         peak(5, "Grand Combin", 45.9619, 7.2861, 4314),
-        peak(6, "Cervin (Matterhorn)", 45.9763, 7.6583, 4478),
+        peak(6, "Matterhorn", 45.9763, 7.6583, 4478, "Cervin"),
         peak(7, "Dent Blanche", 46.0089, 7.5897, 4357),
         peak(8, "Zinalrothorn", 46.0439, 7.4856, 4221),
         peak(9, "Weisshorn", 46.0744, 7.4664, 4505),
