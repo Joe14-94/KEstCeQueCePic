@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -26,16 +27,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.kestcequecepic.AppViewModel
 import fr.kestcequecepic.DataSource
+import fr.kestcequecepic.data.Changelog
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val dataSource by vm.dataSource.collectAsStateWithLifecycle()
+    val context = LocalContext.current
 
     Scaffold(
         topBar = {
@@ -138,6 +142,23 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 checked = settings.maxBrightness,
                 onCheckedChange = { vm.setMaxBrightness(it) },
             )
+
+            SectionTitle("Mises à jour")
+            Text(
+                "Version installée : ${vm.installedVersion}",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                "L'application ne peut pas vérifier d'elle-même : elle n'a pas la " +
+                    "permission INTERNET — c'est la garantie anti-traceur. Ce bouton ouvre " +
+                    "la page des versions dans votre navigateur ; si une version plus " +
+                    "récente y figure, téléchargez simplement son APK.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Button(onClick = { Changelog.openReleasesPage(context) }) {
+                Text("Vérifier les mises à jour")
+            }
 
             SectionTitle("Données")
             Text(

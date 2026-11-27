@@ -2,6 +2,7 @@ package fr.kestcequecepic
 
 import android.app.Application
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import fr.kestcequecepic.core.BaroAltitude
@@ -19,20 +20,24 @@ import fr.kestcequecepic.core.setManualPosition
 import fr.kestcequecepic.core.setUiSettings
 import fr.kestcequecepic.core.settingsStore
 import fr.kestcequecepic.data.BundledPeakSource
+import fr.kestcequecepic.data.Changelog
 import fr.kestcequecepic.data.DemoPeaksSource
 import fr.kestcequecepic.data.FavPoint
 import fr.kestcequecepic.data.MarkerKind
 import fr.kestcequecepic.data.Peak
 import fr.kestcequecepic.data.PeakSight
 import fr.kestcequecepic.data.PeakSource
+import fr.kestcequecepic.data.AppVersion
 import fr.kestcequecepic.data.normalizeName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -64,6 +69,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val orientationSensor = DeviceOrientation(app)
     private val tracker = LocationTracker(app)
     private val baro = BaroAltitude(app)
+
+    // --- Version installée & détection de mise à jour (hors-ligne) ---
+
+    private val packageInfo = runCatching {
+        app.packageManager.getPackageInfo(app.packageName, 0)
+    }.getOrNull()
+
+    private val currentVersionCode: Int =
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            packageInfo?.longVersionCode?.toInt() ?: 0
+        } else {
+            @Suppress("DEPRECATION")
+            packageInfo?.versionCode ?: 0
+        }
+
+    /** Version installée pour affichage : « 0.1.1 (2) ». */
+    val installedVersion: String =
+        "${packageInfo?.versionName ?: "?"} ($currentVersionCode)"
+
+    /** Nouvelle version détectée au lancement : (version, première installation ?). */
+    private val _whatsNew = MutableStateFlow<Pair<AppVersion, Boolean>?>(null)
+    val whatsNew: StateFlow<Pair<AppVersion, Boolean>?> = _whatsNew.asStateFlow()
+
+    fun dismissWhatsNew() {
+        _whatsNew.value = null
+    }
 
     /** Vrai si le telephone possede un barometre. */
     val hasBaroSensor: Boolean = baro.hasSensor
@@ -413,6 +444,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // le flux location doit etre initialise avant).
         viewModelScope.launch {
             location.collect { fix -> fix?.let { baro.reanchor(it.altitude) } }
+        }
+    }
+
+    init {
+        // Detection de mise a jour 100 % hors-ligne : compare la version installee
+        // a la derniere vue. Si nouvelle version -> ecran « Quoi de neuf » avec
+        // les ameliorations embarquees dans l'APK.
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val lastSeen =
+                app.settingsStore.data.first()[SettingsKeys.LAST_SEEN_VERSION_CODE] ?: 0
+            if (currentVersionCode > 0) {
+                app.settingsStore.edit {
+                    it[SettingsKeys.LAST_SEEN_VERSION_CODE] = currentVersionCode
+                }
+            }
+            if (currentVersionCode > lastSeen) {
+                Changelog.versions.firstOrNull { it.versionCode == currentVersionCode }
+                    ?.let { entry -> _whatsNew.value = entry to (lastSeen == 0) }
+            }
         }
     }
 }
