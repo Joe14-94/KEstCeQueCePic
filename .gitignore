@@ -2,6 +2,7 @@
 build/
 local.properties
 tools/
+keystore/
 data-pipeline/raw/
 data-pipeline/out/
 .idea/
