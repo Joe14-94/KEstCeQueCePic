@@ -29,21 +29,22 @@ object Changelog {
 
     val versions: List<AppVersion> = listOf(
         AppVersion(
-            versionCode = 2,
-            versionName = "0.1.1",
-            date = "à paraître",
-            headline = "Paysage, noms français, altitude barométrique",
+            versionCode = 3,
+            versionName = "0.2.0",
+            date = "27 nov. 2026",
+            headline = "La vraie base des sommets d'Europe, enfin embarquée",
             improvements = listOf(
+                "Base de ~297 000 sommets nommés d'Europe dans l'APK " +
+                    "(des Açores au Cap Nord, © contributeurs OpenStreetMap, ODbL)",
                 "Utilisable en portrait ET en paysage : axes capteurs et champ de vision " +
                     "recalculés, caméra sans interruption à la rotation",
                 "Noms français des sommets quand OpenStreetMap les connaît " +
                     "(réglage « Locaux / Français » — ex. Matterhorn → Cervin)",
                 "Altitude barométrique ancrée sur le GPS : dénivelés Δ affinés à ±5 m " +
                     "sur les téléphones équipés d'un baromètre",
-                "Écran « Quoi de neuf » à chaque installation d'une nouvelle version, " +
-                    "et historique complet dans À propos",
-                "Vérification des mises à jour en un tap, via votre navigateur " +
-                    "(l'app reste sans permission INTERNET)",
+                "Écran « Quoi de neuf » à chaque mise à jour, historique des versions, " +
+                    "vérification manuelle via votre navigateur",
+                "Code sous licence GPLv3 — les forks doivent rester open source",
             ),
         ),
         AppVersion(

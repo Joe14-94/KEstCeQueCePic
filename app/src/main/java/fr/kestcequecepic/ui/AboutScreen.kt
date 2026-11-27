@@ -131,6 +131,13 @@ fun AboutScreen(onBack: () -> Unit) {
                     }
                 }
             }
+            SectionTitle("Licence et sources")
+            Body(
+                "Code : GNU GPLv3 — les versions modifiées distribuées doivent publier " +
+                    "leurs sources. Sommets : © Les contributeurs OpenStreetMap " +
+                    "(ODbL). Modèle magnétique WMM2025 (NOAA, domaine public). " +
+                    "Terrain à venir : Copernicus DEM.",
+            )
         }
     }
 }

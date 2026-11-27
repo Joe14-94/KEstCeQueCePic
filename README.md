@@ -2,6 +2,13 @@
 
 Identifiez les sommets autour de vous — **100 % hors-ligne, zéro traceur**, dans l'esprit de PeakFinder.
 
+## Licences
+
+- **Code : GPLv3** (voir `LICENSE`) — les versions distribuées doivent publier leurs sources.
+- **Données sommets : © Les contributeurs OpenStreetMap, licence ODbL** (base embarquée, attribuée dans l'app et sur les photos).
+- Modèle magnétique WMM2025 : coefficients NOAA/NCEI du domaine public.
+- Terrain (prévu v0.3) : Copernicus DEM (« Contains modified Copernicus data »).
+
 ## Promesses
 - **Pas de permission INTERNET** : Android interdit physiquement toute connexion réseau à l'app.
 - Pas de publicité, pas d'analytique, pas de compte, pas de service Google.
@@ -14,16 +21,16 @@ Identifiez les sommets autour de vous — **100 % hors-ligne, zéro traceur**, d
 ## Feuille de route
 | Jalon | Contenu | État |
 |---|---|---|
-| M0 | Squelette + vue caméra AR (capteurs, géodésie, étiquettes) sur sommets de démonstration | en cours |
-| M1 | Base SQLite des sommets d'Europe (Overpass/OSM) embarquée | à venir |
+| M0 | Squelette + vue caméra AR (capteurs, géodésie, étiquettes) | ✅ |
+| M1 | Base SQLite des sommets d'Europe (Overpass/OSM) embarquée — **297 110 sommets, 36 Mo** | ✅ |
 | M2 | Silhouettes de terrain (DEM Copernicus sous-échantillonné) | à venir |
-| M3 | Calage fin : FOV caméra réel, calibration boussole, liste des sommets visibles | à venir |
+| M3 | Occlusion des sommets cachés (dépend de M2), i18n | à venir |
 
 Voir `docs/ARCHITECTURE.md` et `docs/DATA.md`.
 
 ## Construire / signer
 - JDK 21 et Gradle sont locaux dans `tools/` (non committes).
 - Signature release : creer `keystore/kestcequecepic.keystore` + `keystore/keystore.properties`
-  (voir `app/build.gradle.kts`) � ce dossier est dans .gitignore, NE JAMAIS le publier.
+  (voir `app/build.gradle.kts`) — ce dossier est dans .gitignore, NE JAMAIS le publier.
 - APK debug : `gradlew.bat assembleDebug`
 - APK release signe : `gradlew.bat assembleRelease` (repli signature debug si keystore absent).
