@@ -23,8 +23,8 @@ Identifiez les sommets autour de vous — **100 % hors-ligne, zéro traceur**, d
 |---|---|---|
 | M0 | Squelette + vue caméra AR (capteurs, géodésie, étiquettes) | ✅ |
 | M1 | Base SQLite des sommets d'Europe (Overpass/OSM) embarquée — **297 110 sommets, 36 Mo** | ✅ |
-| M2 | Silhouettes de terrain (DEM Copernicus sous-échantillonné) | à venir |
-| M3 | Occlusion des sommets cachés (dépend de M2), i18n | à venir |
+| M2 | Silhouettes de terrain + occlusion — **741 tuiles 15" (~460 m/pixel), SRTM/GMTED domaine public** | ✅ |
+| M3 | Reste : occlusion fine, i18n, cols/refuges/lacs | à venir |
 
 Voir `docs/ARCHITECTURE.md` et `docs/DATA.md`.
 

@@ -44,3 +44,16 @@ Un APK > 150 Mo n'est plus publiable tel quel sur Google Play, mais se
 distribue trÃ¨s bien en APK direct ou via F-Droid (limite ~200 Mo) â€” cohÃ©rent
 avec l'objectif Â« zÃ©ro traceur Â» (Google Play lui-mÃªme profile les
 installations).
+
+## M2 (livré en v0.3.0) — Terrain
+
+- **Source effective** : tuiles « Terrarium » z8 du jeu AWS Open Data *Terrain Tiles*
+  (sources primaires SRTM et GMTED2010 — **domaine public**, meilleure licence que le
+  Copernicus initialement prévu ; ~100 m/pixel natifs).
+- **Encodage constaté empiriquement** (le décodage terrarium documenté ne correspond
+  pas au contenu servi) : `altitude = (R*256 + G) - 32768` — validé sur Chamonix 1041 m,
+  Sallanches 562 m, Mont Blanc 4616 m.
+- **Grille embarquée** : 741 tuiles de 2° × 2° à 15 arc-secondes (~460 m/pixel),
+  uint16 little-endian, ligne 0 = nord, clampées [0, 9000] m.
+- **Contrat app ? pipeline** : `data/TerrainSource.kt` ? `build_terrain_pack.py`.
+- Volume : 341,5 Mo bruts ? ~68 Mo compressés dans l'APK (release 92 Mo au total).
