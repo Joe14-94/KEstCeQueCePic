@@ -20,3 +20,10 @@ Identifiez les sommets autour de vous — **100 % hors-ligne, zéro traceur**, d
 | M3 | Calage fin : FOV caméra réel, calibration boussole, liste des sommets visibles | à venir |
 
 Voir `docs/ARCHITECTURE.md` et `docs/DATA.md`.
+
+## Construire / signer
+- JDK 21 et Gradle sont locaux dans `tools/` (non committes).
+- Signature release : creer `keystore/kestcequecepic.keystore` + `keystore/keystore.properties`
+  (voir `app/build.gradle.kts`) � ce dossier est dans .gitignore, NE JAMAIS le publier.
+- APK debug : `gradlew.bat assembleDebug`
+- APK release signe : `gradlew.bat assembleRelease` (repli signature debug si keystore absent).
