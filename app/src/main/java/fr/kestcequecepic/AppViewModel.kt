@@ -38,6 +38,7 @@ import fr.kestcequecepic.data.PeakSight
 import fr.kestcequecepic.data.PeakSource
 import fr.kestcequecepic.data.AppVersion
 import fr.kestcequecepic.data.TerrainSource
+import fr.kestcequecepic.data.TrailSource
 import fr.kestcequecepic.data.Visibility
 import fr.kestcequecepic.data.normalizeName
 import kotlinx.coroutines.Dispatchers
@@ -562,6 +563,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 abs(measured - expectedNanoT / 1000.0) > DISTURBANCE_THRESHOLD_MICRO_T
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(10_000), false)
+
+    // --- Sentiers proches (surimpression, M3) ---
+    private val trailSource by lazy { TrailSource.open(getApplication()) }
+
+    val trails: StateFlow<List<TrailSource.Trail>> =
+        combine(positionStable, settings) { pos, s ->
+            if (pos == null || !s.showTrails) {
+                emptyList()
+            } else {
+                runCatching {
+                    trailSource?.trailsNear(pos.latDeg, pos.lonDeg, 5.0) ?: emptyList()
+                }.getOrDefault(emptyList())
+            }
+        }
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(10_000), emptyList())
 
     // --- Sommets visibles (importance : altitude d'abord, proximité ensuite) ---
 

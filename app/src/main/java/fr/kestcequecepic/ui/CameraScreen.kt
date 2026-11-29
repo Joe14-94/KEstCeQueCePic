@@ -193,6 +193,7 @@ fun CameraScreen(
     val angles by vm.angles.collectAsStateWithLifecycle()
     val sights by vm.sights.collectAsStateWithLifecycle()
     val horizon by vm.horizon.collectAsStateWithLifecycle()
+    val trails by vm.trails.collectAsStateWithLifecycle()
     val position by vm.position.collectAsStateWithLifecycle()
     val declination by vm.declinationDeg.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -424,6 +425,8 @@ fun CameraScreen(
             textMeasurer = textMeasurer,
             metrics = overlayMetrics,
             horizon = horizon,
+            trails = trails,
+            observer = position,
         )
         StatusOverlay(
             position = position,

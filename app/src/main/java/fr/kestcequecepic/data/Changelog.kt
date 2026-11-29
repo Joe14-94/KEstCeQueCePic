@@ -29,6 +29,20 @@ object Changelog {
 
     val versions: List<AppVersion> = listOf(
         AppVersion(
+            versionCode = 21,
+            versionName = "0.7.0",
+            date = "29 nov. 2026",
+            headline = "Sentiers en surimpression dans la vue caméra",
+            improvements = listOf(
+                "🛤 Surimpression des sentiers OSM (path/footway/track) passant près des " +
+                    "repères, projetés dans la vue caméra — couleur selon la difficulté " +
+                    "(sac_scale : bleu facile → rouge alpin)",
+                "Base sentiers embarquée, filtrée et décimée (uniquement à < 200 m d'un " +
+                    "repère nommé) ; interrupteur dans Réglages",
+                "+ rendu multi-couches du relief et correction de distorsion optique (moteurs testés)",
+            ),
+        ),
+        AppVersion(
             versionCode = 20,
             versionName = "0.6.3",
             date = "29 nov. 2026",

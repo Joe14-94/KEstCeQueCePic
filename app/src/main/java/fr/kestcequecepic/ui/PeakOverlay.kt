@@ -232,6 +232,8 @@ fun PeakOverlay(
     textMeasurer: TextMeasurer,
     metrics: OverlayMetrics,
     horizon: FloatArray? = null,
+    trails: List<fr.kestcequecepic.data.TrailSource.Trail> = emptyList(),
+    observer: fr.kestcequecepic.core.Position? = null,
     modifier: Modifier = Modifier,
 ) {
     Canvas(modifier = modifier.fillMaxSize()) {
@@ -256,6 +258,9 @@ fun PeakOverlay(
         val centerAz = angles.azimuthDeg
         // Le tangage du capteur est negatif quand on vise vers le haut.
         val centerEl = -angles.pitchDeg
+        val centerLatDeg = observer?.latDeg ?: 0.0
+        val centerLonDeg = observer?.lonDeg ?: 0.0
+        val centerAltM = observer?.altM ?: 0.0
         val m = metrics
         val pxPerDegX = (w / m.hFovDeg).toFloat()
         val pxPerDegY = (h / m.vFovDeg).toFloat()
@@ -366,6 +371,42 @@ fun PeakOverlay(
             }
         }
 
+        // --- Sentiers projetés (M3) : sous les étiquettes, couleur selon sac_scale ---
+        if (trails.isNotEmpty()) {
+            for (trail in trails) {
+                val path = Path()
+                var started = false
+                for ((lat, lon) in trail.points) {
+                    val enu = fr.kestcequecepic.core.GeoMath.enuOf(
+                        centerLatDeg, centerLonDeg, centerAltM, lat, lon, 0.0,
+                    )
+                    val dx = wrap180(enu.azimuthDeg - centerAz)
+                    if (abs(dx) > m.hFovDeg / 2.0 + 10.0) continue
+                    val px = w / 2f + dx.toFloat() * pxPerDegX
+                    val py = h / 2f - (enu.elevationDeg - centerEl).toFloat() * pxPerDegY
+                    if (!px.isFinite() || !py.isFinite()) continue
+                    if (!started) {
+                        path.moveTo(px, py)
+                        started = true
+                    } else {
+                        path.lineTo(px, py)
+                    }
+                }
+                if (started) {
+                    drawPath(
+                        path = path,
+                        color = sacColor(trail.sacScale),
+                        alpha = 0.70f,
+                        style = Stroke(
+                            width = 2.2.dp.toPx(),
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                            join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                        ),
+                    )
+                }
+            }
+        }
+
         // --- Sommets (positions partagees avec le test de tap) ---
         val items = layoutPeaks(w, h, centerAz, centerEl, sights, textMeasurer, m)
         for (item in items) {
@@ -441,4 +482,14 @@ fun PeakOverlay(
         )
         // (fin de rotation implicite : le Canvas Compose se réinitialise à chaque frame)
     }
+}
+
+
+/** Couleur d'un sentier selon sa difficulté (sac_scale OSM). */
+fun sacColor(sac: String?): Color = when (sac) {
+    "hiking", "T1", "T2" -> Color(0xFF6EC1FF)   // bleu : facile
+    "mountain_hiking", "T3" -> Color(0xFFFFC178) // orange : moyen
+    "demanding_mountain_hiking", "T4" -> Color(0xFFFF8A65) // rouge-orange : difficile
+    "alpine_hiking", "T5", "T6" -> Color(0xFFE57373)        // rouge : alpin
+    else -> Color(0xFFB9C7C4)                        // gris : inconnu
 }

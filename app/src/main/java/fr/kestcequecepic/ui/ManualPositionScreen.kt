@@ -178,8 +178,10 @@ fun ManualPositionScreen(vm: AppViewModel, onBack: () -> Unit) {
 
             Button(
                 onClick = {
+                    // Le bouton principal active TOUJOURS la position manuelle
+                    // (comportement attendu « enregistrer et utiliser »).
                     vm.setManualPosition(
-                        manualEnabled,
+                        true,
                         parsedLat ?: 0.0,
                         parsedLon ?: 0.0,
                         parsedAlt.toFloat(),
@@ -188,7 +190,7 @@ fun ManualPositionScreen(vm: AppViewModel, onBack: () -> Unit) {
                 },
                 enabled = valid,
             ) {
-                Text(if (manualEnabled) "Enregistrer et utiliser" else "Enregistrer (GPS actif)")
+                Text("Enregistrer et utiliser")
             }
             TextButton(
                 onClick = {
