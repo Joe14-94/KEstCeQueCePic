@@ -71,10 +71,24 @@ object HorizonComputer {
         return horizon
     }
 
-    /** Angle d'horizon interpolé au plus près pour un azimut (deg). */
+    /** Angle d'horizon au bac le plus proche pour un azimut (deg). */
     fun angleAt(horizon: FloatArray, azDeg: Double): Float {
         val az = ((azDeg % 360.0) + 360.0) % 360.0
         return horizon[(az / AZ_STEP_DEG).toInt() % AZ_COUNT]
+    }
+
+    /**
+     * Angle d'horizon INTERPOLE lineairement entre les bacs de 0,5° :
+     * sans interpolation, la silhouette presentait des marches d'escalier
+     * de ~9 px (runs horizontaux + sauts verticaux) — retour terrain v0.4.2.
+     */
+    fun angleAtInterp(horizon: FloatArray, azDeg: Double): Float {
+        val az = ((azDeg % 360.0) + 360.0) % 360.0
+        val pos = az / AZ_STEP_DEG
+        val i0 = pos.toInt() % AZ_COUNT
+        val i1 = (i0 + 1) % AZ_COUNT
+        val frac = (pos - pos.toInt()).toFloat()
+        return horizon[i0] * (1f - frac) + horizon[i1] * frac
     }
 
     /** Elevation apparente d'un point à distance d, avec courbure+réfraction. */

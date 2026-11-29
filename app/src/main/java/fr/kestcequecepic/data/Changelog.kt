@@ -29,6 +29,17 @@ object Changelog {
 
     val versions: List<AppVersion> = listOf(
         AppVersion(
+            versionCode = 11,
+            versionName = "0.4.3",
+            date = "29 nov. 2026",
+            headline = "Crête du relief lissée",
+            improvements = listOf(
+                "La silhouette du terrain présentait des marches d'escalier de ~9 px " +
+                    "(bacs d'azimut de 0,5° non interpolés) — interpolation linéaire, " +
+                    "crête désormais continue",
+            ),
+        ),
+        AppVersion(
             versionCode = 10,
             versionName = "0.4.2",
             date = "29 nov. 2026",

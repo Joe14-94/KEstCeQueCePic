@@ -275,7 +275,7 @@ fun PeakOverlay(
             val step = 6f
             while (x <= w) {
                 val azHere = centerAz + ((x - w / 2f) / pxPerDeg.toDouble())
-                val elDeg = Math.toDegrees(HorizonComputer.angleAt(hz, azHere).toDouble())
+                val elDeg = Math.toDegrees(HorizonComputer.angleAtInterp(hz, azHere).toDouble())
                 val y = h / 2f - (elDeg - centerEl).toFloat() * pxPerDeg
                 // Skia plante sur toute coordonnée non finie — garde-fou.
                 if (!y.isFinite() || !x.isFinite()) break
@@ -300,7 +300,7 @@ fun PeakOverlay(
                 var sStarted = false
                 while (sx <= w) {
                     val azHere = centerAz + ((sx - w / 2f) / pxPerDeg.toDouble())
-                    val elDeg = Math.toDegrees(HorizonComputer.angleAt(hz, azHere).toDouble())
+                    val elDeg = Math.toDegrees(HorizonComputer.angleAtInterp(hz, azHere).toDouble())
                     val y = h / 2f - (elDeg - centerEl).toFloat() * pxPerDeg
                     if (y.isFinite()) {
                         if (!sStarted) {
