@@ -21,12 +21,14 @@ import fr.kestcequecepic.core.setFavoritesJson
 import fr.kestcequecepic.core.setManualPosition
 import fr.kestcequecepic.core.setUiSettings
 import fr.kestcequecepic.core.settingsStore
+import fr.kestcequecepic.core.wrap180
 import fr.kestcequecepic.data.BundledPeakSource
 import fr.kestcequecepic.data.Changelog
 import fr.kestcequecepic.data.DemoPeaksSource
 import fr.kestcequecepic.data.FavPoint
 import fr.kestcequecepic.data.MarkerKind
 import fr.kestcequecepic.data.Peak
+import fr.kestcequecepic.data.PeakKind
 import fr.kestcequecepic.data.PeakSight
 import fr.kestcequecepic.data.PeakSource
 import fr.kestcequecepic.data.AppVersion
@@ -192,8 +194,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val keepScreenOn: Boolean = false,
         val maxBrightness: Boolean = false,
         val compassOffsetDeg: Double = 0.0,
+        val calibAzOffsetDeg: Double = 0.0,
+        val calibElOffsetDeg: Double = 0.0,
         val nameLanguage: Int = 0, // 0 = local, 1 = francais
         val baroAltitude: Boolean = true,
+        val showSaddles: Boolean = true,
     )
 
     val settings: StateFlow<AppSettings> = app.settingsStore.data
@@ -204,8 +209,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 p[SettingsKeys.KEEP_SCREEN_ON] ?: false,
                 p[SettingsKeys.MAX_BRIGHTNESS] ?: false,
                 (p[SettingsKeys.COMPASS_OFFSET_DEG] ?: 0f).toDouble(),
+                (p[SettingsKeys.CALIB_AZ_OFFSET_DEG] ?: 0f).toDouble(),
+                (p[SettingsKeys.CALIB_EL_OFFSET_DEG] ?: 0f).toDouble(),
                 p[SettingsKeys.NAME_LANGUAGE] ?: 0,
                 p[SettingsKeys.BARO_ALTITUDE] ?: true,
+                p[SettingsKeys.SHOW_SADDLES] ?: true,
             )
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
@@ -234,6 +242,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Calibration par repère connu : l'utilisateur voit `sight` exactement dans
+     * la direction de visée courante. On enregistre l'offset entre l'azimut/
+     * l'élévation calculés du repère et la visée réelle de la caméra.
+     *
+     * @param cameraAzDeg azimut vrai courant de la caméra (deg)
+     * @param cameraElDeg élévation courante de la caméra (deg, positif vers le haut)
+     */
+    fun calibrateOnSight(sight: PeakSight, cameraAzDeg: Double, cameraElDeg: Double) {
+        val azOffset = wrap180(sight.azDeg - cameraAzDeg)
+        val elOffset = sight.elDeg - cameraElDeg
+        viewModelScope.launch {
+            getApplication<Application>().setUiSettings(
+                calibAzOffsetDeg = azOffset,
+                calibElOffsetDeg = elOffset,
+            )
+        }
+    }
+
+    /** Remet la calibration par repère à zéro (le décalage manuel reste). */
+    fun resetCalibration() {
+        viewModelScope.launch {
+            getApplication<Application>().setUiSettings(
+                calibAzOffsetDeg = 0.0,
+                calibElOffsetDeg = 0.0,
+            )
+        }
+    }
+
     /** Langue d'affichage des noms : 0 = local, 1 = francais (name:fr OSM). */
     fun setNameLanguage(lang: Int) {
         viewModelScope.launch {
@@ -244,6 +281,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setUseBaroAltitude(enabled: Boolean) {
         viewModelScope.launch {
             getApplication<Application>().setUiSettings(useBaroAltitude = enabled)
+        }
+    }
+
+    /** Affiche ou non les cols (natural=saddle) dans la vue et la recherche. */
+    fun setShowSaddles(enabled: Boolean) {
+        viewModelScope.launch {
+            getApplication<Application>().setUiSettings(showSaddles = enabled)
         }
     }
 
@@ -490,7 +534,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             nearRadiusKm = NEAR_KM,
             farRadiusKm = RADIUS_KM,
             farLimit = cap,
-        )
+        ).let { list ->
+            // Toggle « cols » : filtre les saddles si désactivé.
+            if (settings.showSaddles) list else list.filter { it.kind != PeakKind.SADDLE }
+        }
 
         val pool = candidates.map { p ->
             val s = p.toSight(pos, MarkerKind.PEAK, nameLang)

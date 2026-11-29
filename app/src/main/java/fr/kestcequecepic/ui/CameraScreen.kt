@@ -255,10 +255,17 @@ fun CameraScreen(
         imageCapture?.targetRotation = displayRotation
     }
 
-    // Azimut vrai = azimut magnetique - declinaison - decalage manuel.
-    val trueAzimuth =
-        wrap360(angles.azimuthDeg - declination - settings.compassOffsetDeg)
-    val correctedAngles = OrientationAngles(trueAzimuth, angles.pitchDeg, angles.rollDeg)
+    // Azimut vrai = azimut magnetique - declinaison - decalage manuel - offset
+    // de calibration par repere connu (persistant).
+    val trueAzimuth = wrap360(
+        angles.azimuthDeg - declination - settings.compassOffsetDeg - settings.calibAzOffsetDeg,
+    )
+    // L'offset vertical de calibration décale le tangage : centerEl = -(pitch - calibEl).
+    val correctedAngles = OrientationAngles(
+        trueAzimuth,
+        angles.pitchDeg - settings.calibElOffsetDeg,
+        angles.rollDeg,
+    )
 
     // FOV REELLEMENT visible a l'ecran : le PreviewView est en FILL_CENTER, il
     // recadre l'image capteur — en portrait on ne voit que ~34% de la largeur
@@ -434,6 +441,8 @@ fun CameraScreen(
                 settings.baroAltitude && baroAlt != null -> "barométrique"
                 else -> "GPS"
             }
+            // Élévation courante de la visée (avant correction de calibration).
+            val cameraElDeg = -angles.pitchDeg
             // En paysage, la fiche ne couvre que 65 % de la largeur pour
             // laisser la vue camera lisible.
             val sheetWidth = if (isLandscape) Modifier.fillMaxWidth(0.65f) else Modifier
@@ -442,8 +451,19 @@ fun CameraScreen(
                 myAltM = position?.altM ?: 0.0,
                 myAltSource = altSource,
                 cameraAzDeg = if (position != null) trueAzimuth else null,
+                cameraElDeg = cameraElDeg,
+                calibAzOffsetDeg = settings.calibAzOffsetDeg,
+                calibElOffsetDeg = settings.calibElOffsetDeg,
                 favorite = isCurrentFavorite,
                 onToggleFavorite = { vm.toggleFavorite(sel.peak, sel.displayName) },
+                onCalibrate = {
+                    vm.calibrateOnSight(sel, trueAzimuth, cameraElDeg)
+                    Toast.makeText(
+                        context,
+                        "Calibration enregistrée sur « ${sel.displayName} »",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                },
                 onDismiss = { onSelectSight(null) },
                 modifier = Modifier.align(Alignment.BottomCenter).then(sheetWidth),
             )

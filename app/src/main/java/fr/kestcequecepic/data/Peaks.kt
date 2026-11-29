@@ -9,7 +9,11 @@ data class Peak(
     val eleM: Int,
     /** Nom français si OpenStreetMap le fournit (name:fr), sinon null. */
     val nameFr: String? = null,
+    /** Type de repère : sommet (pic) ou col (saddle). */
+    val kind: PeakKind = PeakKind.PEAK,
 )
+
+enum class PeakKind { PEAK, SADDLE }
 
 /** Type de marqueur : sommet, sommet favori, ou point personnel (waypoint). */
 enum class MarkerKind { PEAK, FAVORITE, CUSTOM }

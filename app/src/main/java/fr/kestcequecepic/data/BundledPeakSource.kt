@@ -1,4 +1,4 @@
-package fr.kestcequecepic.data
+﻿package fr.kestcequecepic.data
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
@@ -22,7 +22,7 @@ class BundledPeakSource private constructor(
         farRadiusKm: Double,
         farLimit: Int,
     ): List<Peak> {
-        // Autonomie : deux requetes ciblées au lieu d'un balayage complet
+        // Autonomie : deux requetes ciblÃ©es au lieu d'un balayage complet
         // du rayon 300 km (~27 000 sommets autour de Pralognan).
         val near = queryBox(latDeg, lonDeg, nearRadiusKm, refine = true, limit = 0)
         val far = queryBox(latDeg, lonDeg, farRadiusKm, refine = false, limit = farLimit)
@@ -40,7 +40,7 @@ class BundledPeakSource private constructor(
         val cosLat = cos(Math.toRadians(latDeg)).coerceAtLeast(0.01)
         val dLon = radiusKm / (111.32 * cosLat)
         val sql = buildString {
-            append("SELECT id, name, name_fr, lat, lon, ele FROM peaks ")
+            append("SELECT id, name, name_fr, lat, lon, ele, kind FROM peaks ")
             append("WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? ")
             if (limit > 0) {
                 append("AND ele IS NOT NULL ORDER BY ele DESC LIMIT ?")
@@ -61,7 +61,7 @@ class BundledPeakSource private constructor(
             val cursor = db.rawQuery(sql, args.toTypedArray())
             cursor.use {
                 while (it.moveToNext()) {
-                    // Indices CORRECTS : 0=id, 1=name, 2=name_fr, 3=lat, 4=lon, 5=ele.
+                    // Indices : 0=id, 1=name, 2=name_fr, 3=lat, 4=lon, 5=ele, 6=kind.
                     // (Le bug v0.2.0-v0.3.1 : lat/lon lus en 2/3 = name_fr/lat ->
                     // SQLiteException au premier nom non numerique.)
                     val lat = it.getDouble(3)
@@ -86,8 +86,8 @@ class BundledPeakSource private constructor(
             .replace("_", "\\_")
         if (escaped.isEmpty()) return emptyList()
         // DEUX requetes separees (chacune utilise SON index B-tree) puis merge :
-        // un OR sur deux colonnes LIKE forçait un SCAN complet des 297k lignes
-        // a chaque frappe (mesuré : SCAN peaks + temp b-tree, 35 ms+ par recherche).
+        // un OR sur deux colonnes LIKE forÃ§ait un SCAN complet des 297k lignes
+        // a chaque frappe (mesurÃ© : SCAN peaks + temp b-tree, 35 ms+ par recherche).
         val pattern = escaped + "%"
         val byLocal = rawQueryIndexed("name_norm", pattern, limit)
         val byFr = rawQueryIndexed("name_fr_norm", pattern, limit)
@@ -99,7 +99,7 @@ class BundledPeakSource private constructor(
 
     private fun rawQueryIndexed(column: String, pattern: String, limit: Int): List<Peak> {
         val cursor = db.rawQuery(
-            "SELECT id, name, name_fr, lat, lon, ele FROM peaks " +
+            "SELECT id, name, name_fr, lat, lon, ele, kind FROM peaks " +
                 "WHERE $column LIKE ? ESCAPE '\\' LIMIT ?",
             arrayOf(pattern, limit.toString()),
         )
@@ -119,6 +119,7 @@ class BundledPeakSource private constructor(
         latDeg = cursor.getDouble(3),
         lonDeg = cursor.getDouble(4),
         eleM = cursor.getInt(5),
+        kind = if (cursor.getString(6) == "saddle") PeakKind.SADDLE else PeakKind.PEAK,
     )
 
     companion object {

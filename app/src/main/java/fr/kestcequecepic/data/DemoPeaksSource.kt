@@ -38,8 +38,15 @@ object DemoPeaksSource : PeakSource {
         return dx * dx + dy * dy <= radiusKm * radiusKm
     }
 
-    private fun peak(id: Long, name: String, lat: Double, lon: Double, ele: Int, nameFr: String? = null) =
-        Peak(id, name, lat, lon, ele, nameFr)
+    private fun peak(
+        id: Long,
+        name: String,
+        lat: Double,
+        lon: Double,
+        ele: Int,
+        nameFr: String? = null,
+        kind: PeakKind = PeakKind.PEAK,
+    ) = Peak(id, name, lat, lon, ele, nameFr, kind)
 
     val DEMO: List<Peak> = listOf(
         // Alpes
@@ -112,5 +119,12 @@ object DemoPeaksSource : PeakSource {
         peak(59, "Glittertind", 61.6386, 8.3072, 2452),
         peak(60, "Kebnekaise", 67.8894, 18.5431, 2096),
         peak(61, "Halti", 69.4444, 20.6069, 1324),
+        // Cols (saddle) — identification visuelle violette
+        peak(100, "Col de l'Izoard", 44.8300, 6.7350, 2361, kind = PeakKind.SADDLE),
+        peak(101, "Col du Galibier", 45.0533, 6.4083, 2642, kind = PeakKind.SADDLE),
+        peak(102, "Col de la Vanoise", 45.3720, 6.7700, 2599, kind = PeakKind.SADDLE),
+        peak(103, "Col de Tende", 44.1500, 7.5833, 1871, kind = PeakKind.SADDLE),
+        peak(104, "Col d'Aubisque", 42.9000, -0.4167, 1709, kind = PeakKind.SADDLE),
+        peak(105, "Col du Tourmalet", 42.9083, -0.0547, 2115, kind = PeakKind.SADDLE),
     )
 }

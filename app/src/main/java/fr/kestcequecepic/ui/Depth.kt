@@ -1,6 +1,7 @@
 package fr.kestcequecepic.ui
 
 import fr.kestcequecepic.data.MarkerKind
+import fr.kestcequecepic.data.PeakKind
 import fr.kestcequecepic.data.PeakSight
 import fr.kestcequecepic.data.Visibility
 
@@ -28,6 +29,8 @@ fun markerColors(sight: PeakSight): Pair<Long, Long> {
         sight.visibility == Visibility.DIMMED -> 0x99A9B5B2L to 0xFFB9C7C4L
         sight.kind == MarkerKind.FAVORITE -> 0xF27FD4A8L to 0xFF7FD4A8L
         sight.kind == MarkerKind.CUSTOM -> 0xF26EC1FFL to 0xFF6EC1FFL
+        // COL : identification visuelle distincte — violet (sommet = ambre).
+        sight.peak.kind == PeakKind.SADDLE -> 0xE6C9A8E8L to 0xFFCE93D8L
         plane == DepthPlane.FOREGROUND -> 0xE6FFFFFFL to 0xFFFFB74DL
         plane == DepthPlane.MIDGROUND -> 0x99FFFFFFL to 0xFFDFB98AL
         else -> 0x66FFFFFFL to 0xFF9AA8A4L

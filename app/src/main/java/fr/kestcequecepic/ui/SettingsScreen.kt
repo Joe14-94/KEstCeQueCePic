@@ -22,11 +22,13 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -76,6 +78,13 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onDiagnostics: () -> Un
                     }
                 }
             }
+            SettingSwitch(
+                label = "Afficher les cols",
+                hint = "Repères « col » (violet, préfixe « col · ») en plus des sommets, " +
+                    "issus d'OpenStreetMap (natural=saddle).",
+                checked = settings.showSaddles,
+                onCheckedChange = { vm.setShowSaddles(it) },
+            )
             Text(
                 "Dans les zones très denses (Alpes), les sommets les plus élevés " +
                     "gardent la priorité d'affichage.",
@@ -120,6 +129,19 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onDiagnostics: () -> Un
                 valueRange = -20f..20f,
                 steps = 79, // pas de 0,5°
             )
+            if (settings.calibAzOffsetDeg != 0.0 || settings.calibElOffsetDeg != 0.0) {
+                Text(
+                    "Calibration par repère : %+.1f° az, %+.1f° élév.".format(
+                        settings.calibAzOffsetDeg,
+                        settings.calibElOffsetDeg,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF7FD4A8),
+                )
+                TextButton(onClick = { vm.resetCalibration() }) {
+                    Text("Réinitialiser la calibration par repère")
+                }
+            }
 
             SectionTitle("Écran")
             SettingSwitch(

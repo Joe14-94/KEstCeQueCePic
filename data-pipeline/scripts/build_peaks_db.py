@@ -16,6 +16,7 @@ import sqlite3
 import unicodedata
 
 RAW = pathlib.Path(r"C:\Users\Lui\KEstCeQueCePic\data-pipeline\raw\europe_tiles")
+RAW_SADDLE = pathlib.Path(r"C:\Users\Lui\KEstCeQueCePic\data-pipeline\raw\europe_tiles_saddle")
 OUT = pathlib.Path(r"C:\Users\Lui\KEstCeQueCePic\data-pipeline\out\peaks_europe.db")
 
 ELE_RE = re.compile(r"\s*(-?\d+(?:[.,]\d+)?)")
@@ -41,9 +42,9 @@ def norm_name(name):
 
 
 def main():
-    files = sorted(RAW.glob("t_*.json"))
+    files = sorted(RAW.glob("t_*.json")) + sorted(RAW_SADDLE.glob("t_*.json"))
     if not files:
-        raise SystemExit(f"Aucune tuile trouvee dans {RAW}")
+        raise SystemExit(f"Aucune tuile trouvee dans {RAW} ni {RAW_SADDLE}")
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
     if OUT.exists():
@@ -62,11 +63,13 @@ def main():
             name_fr_norm TEXT,
             lat REAL NOT NULL,
             lon REAL NOT NULL,
-            ele INTEGER
+            ele INTEGER,
+            kind TEXT NOT NULL DEFAULT 'peak'   -- 'peak' (natural=peak) ou 'saddle' (natural=saddle)
         );
         CREATE INDEX idx_peaks_bbox ON peaks(lat, lon, ele);
         CREATE INDEX idx_peaks_name ON peaks(name_norm);
         CREATE INDEX idx_peaks_name_fr ON peaks(name_fr_norm);
+        CREATE INDEX idx_peaks_kind ON peaks(kind);
         """
     )
 
@@ -90,6 +93,7 @@ def main():
             name_fr = tags.get("name:fr")
             if not name_fr:
                 name_fr = None
+            kind = "saddle" if path.parent.name.endswith("saddle") else "peak"
             rows.append(
                 (
                     el["id"],
@@ -100,11 +104,12 @@ def main():
                     el["lat"],
                     el["lon"],
                     parse_ele(tags.get("ele")),
+                    kind,
                 )
             )
         con.executemany(
-            "INSERT OR IGNORE INTO peaks(id, name, name_fr, name_norm, name_fr_norm, lat, lon, ele) "
-            "VALUES(?,?,?,?,?,?,?,?)",
+            "INSERT OR IGNORE INTO peaks(id, name, name_fr, name_norm, name_fr_norm, lat, lon, ele, kind) "
+            "VALUES(?,?,?,?,?,?,?,?,?)",
             rows,
         )
         total += len(rows)
@@ -117,11 +122,13 @@ def main():
 
     count = con.execute("SELECT COUNT(*) FROM peaks").fetchone()[0]
     with_ele = con.execute("SELECT COUNT(*) FROM peaks WHERE ele IS NOT NULL").fetchone()[0]
+    saddles = con.execute("SELECT COUNT(*) FROM peaks WHERE kind='saddle'").fetchone()[0]
     con.close()
 
     size_mb = OUT.stat().st_size / 1024 / 1024
     print(f"Base ecrite : {OUT}")
-    print(f"  sommets uniques : {count}")
+    print(f"  sommets+cols uniques : {count}")
+    print(f"    dont cols (saddle) : {saddles}")
     print(f"  avec altitude   : {with_ele}")
     print(f"  taille          : {size_mb:.1f} Mo")
     if bad:

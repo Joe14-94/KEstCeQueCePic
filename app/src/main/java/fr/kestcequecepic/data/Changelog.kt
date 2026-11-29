@@ -29,6 +29,23 @@ object Changelog {
 
     val versions: List<AppVersion> = listOf(
         AppVersion(
+            versionCode = 17,
+            versionName = "0.5.3",
+            date = "29 nov. 2026",
+            headline = "Calibration par repère connu + cols + choix de POI",
+            improvements = listOf(
+                "🎯 CALIBRATION PAR REPÈRE CONNU : dans la fiche d'un sommet/col que vous " +
+                    "voyez réellement, « Je vise ce repère droit devant — calibrer » aligne " +
+                    "l'overlay sur la réalité (offset azimut + élévation, persistant, " +
+                    "réinitialisable dans Réglages)",
+                "Position manuelle : liste déroulante des POI déjà enregistrés — un tap " +
+                    "remplit lat/lon/alt et le nom",
+                "Cols (natural=saddle) : affichage en violet avec préfixe « col · », " +
+                    "fiche « Type : Col », interrupteur dédié dans Réglages — la base réelle " +
+                    "arrive avec la prochaine génération de données",
+            ),
+        ),
+        AppVersion(
             versionCode = 16,
             versionName = "0.5.2",
             date = "29 nov. 2026",

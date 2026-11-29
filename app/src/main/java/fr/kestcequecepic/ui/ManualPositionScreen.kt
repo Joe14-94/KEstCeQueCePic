@@ -11,8 +11,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -21,6 +25,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +58,10 @@ fun ManualPositionScreen(vm: AppViewModel, onBack: () -> Unit) {
     }
     var manualEnabled by remember { mutableStateOf(position?.isManual ?: false) }
     var waypointName by remember { mutableStateOf("") }
+
+    // POI perso enregistrés : choisir un point existant remplit les champs.
+    val favorites by vm.favorites.collectAsStateWithLifecycle()
+    var poiExpanded by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -112,6 +121,50 @@ fun ManualPositionScreen(vm: AppViewModel, onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
             )
+            // Choisir un POI déjà enregistré remplit lat/lon/alt + le nom.
+            if (favorites.isNotEmpty()) {
+                ExposedDropdownMenuBox(
+                    expanded = poiExpanded,
+                    onExpandedChange = { poiExpanded = it },
+                ) {
+                    OutlinedTextField(
+                        value = "",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("📌 Choisir un POI enregistré…") },
+                        trailingIcon = {
+                            Icon(
+                                Icons.Filled.ArrowDropDown,
+                                contentDescription = null,
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .menuAnchor(),
+                    )
+                    DropdownMenu(
+                        expanded = poiExpanded,
+                        onDismissRequest = { poiExpanded = false },
+                    ) {
+                        favorites.forEach { fav ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        "${fav.name} · %.4f, %.4f".format(fav.latDeg, fav.lonDeg),
+                                    )
+                                },
+                                onClick = {
+                                    lat = fmt5(fav.latDeg)
+                                    lon = fmt5(fav.lonDeg)
+                                    alt = fmt0(fav.eleM.toDouble())
+                                    waypointName = fav.name
+                                    poiExpanded = false
+                                },
+                            )
+                        }
+                    }
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Switch(checked = manualEnabled, onCheckedChange = { manualEnabled = it })
                 Text("Activer la position manuelle", Modifier.padding(start = 8.dp))

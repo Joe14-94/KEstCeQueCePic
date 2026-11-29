@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Button
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import fr.kestcequecepic.core.wrap180
+import fr.kestcequecepic.data.PeakKind
 import fr.kestcequecepic.data.PeakSight
 import fr.kestcequecepic.data.Visibility
 import kotlin.math.abs
@@ -40,8 +42,12 @@ fun PeakDetailSheet(
     myAltM: Double,
     myAltSource: String, // "manuelle", "GPS" ou "barométrique"
     cameraAzDeg: Double?,
+    cameraElDeg: Double,
+    calibAzOffsetDeg: Double,
+    calibElOffsetDeg: Double,
     favorite: Boolean,
     onToggleFavorite: () -> Unit,
+    onCalibrate: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -79,6 +85,10 @@ fun PeakDetailSheet(
             Spacer(Modifier.height(4.dp))
 
             DetailRow(
+                "Type",
+                if (sight.peak.kind == PeakKind.SADDLE) "Col" else "Sommet",
+            )
+            DetailRow(
                 "Altitude du sommet",
                 if (sight.peak.eleM > 0) "${fmtInt(sight.peak.eleM)} m" else "—",
             )
@@ -102,6 +112,26 @@ fun PeakDetailSheet(
                         Visibility.VISIBLE -> "visible"
                     },
                 )
+            }
+            // --- Calibration par repère connu ---
+            if (cameraAzDeg != null) {
+                Spacer(Modifier.height(6.dp))
+                Button(
+                    onClick = onCalibrate,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("🎯 Je vise ce repère droit devant — calibrer")
+                }
+                if (calibAzOffsetDeg != 0.0 || calibElOffsetDeg != 0.0) {
+                    Text(
+                        "Offset de calibration actif : %+.1f° az, %+.1f° élév.".format(
+                            calibAzOffsetDeg,
+                            calibElOffsetDeg,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF7FD4A8),
+                    )
+                }
             }
             cameraAzDeg?.let { camAz ->
                 val delta = wrap180(sight.azDeg - camAz)

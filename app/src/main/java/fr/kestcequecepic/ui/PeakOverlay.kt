@@ -25,6 +25,7 @@ import fr.kestcequecepic.core.HorizonComputer
 import fr.kestcequecepic.core.OrientationAngles
 import fr.kestcequecepic.core.wrap180
 import fr.kestcequecepic.data.MarkerKind
+import fr.kestcequecepic.data.PeakKind
 import fr.kestcequecepic.data.PeakSight
 import fr.kestcequecepic.data.Visibility
 import kotlin.math.abs
@@ -156,8 +157,11 @@ fun layoutPeaks(
     return out
 }
 
-/** Sous-ligne d'etiquette : altitude · dénivelé · distance. */
+/** Sous-ligne d'etiquette : altitude · dénivelé · distance · type. */
 fun subText(sight: PeakSight): String = buildString {
+    if (sight.peak.kind == PeakKind.SADDLE) {
+        append("col · ")
+    }
     if (sight.peak.eleM > 0) {
         append(sight.peak.eleM)
         append(" m")
