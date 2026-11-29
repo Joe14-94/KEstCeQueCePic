@@ -25,8 +25,8 @@ android {
         applicationId = "fr.kestcequecepic"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.3.2"
+        versionCode = 7
+        versionName = "0.3.3"
     }
 
     signingConfigs {
@@ -42,8 +42,11 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // v0.3.3 : minification DÉSACTIVÉE — isolement diagnostique suite au
+            // plantage au lancement de la v0.3.2 (variable R8 éliminée du champ).
+            // Réactiver une fois la cause confirmée par le journal de plantage.
+            isMinifyEnabled = false
+            isShrinkResources = false
             signingConfig =
                 if (hasReleaseKeystore) signingConfigs.getByName("release")
                 else signingConfigs.getByName("debug")

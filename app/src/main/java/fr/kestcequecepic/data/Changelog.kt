@@ -29,6 +29,19 @@ object Changelog {
 
     val versions: List<AppVersion> = listOf(
         AppVersion(
+            versionCode = 7,
+            versionName = "0.3.3",
+            date = "29 nov. 2026",
+            headline = "Boîte noire : les plantages s'affichent à l'écran",
+            improvements = listOf(
+                "Si un lancement se termine mal, le suivant affiche D'ABORD le " +
+                    "rapport de plantage (écran minimaliste, copiable d'un appui long) " +
+                    "— plus besoin d'adb ni de connexion pour rapporter",
+                "Minification désactivée le temps d'isoler le plantage au lancement " +
+                    "signalé sur v0.3.2",
+            ),
+        ),
+        AppVersion(
             versionCode = 6,
             versionName = "0.3.2",
             date = "29 nov. 2026",

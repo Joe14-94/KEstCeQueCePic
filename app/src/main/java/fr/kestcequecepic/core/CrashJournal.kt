@@ -17,6 +17,7 @@ object CrashJournal {
 
     private const val MAX_REPORTS = 3
     private const val MAX_EXCERPT_LINES = 25
+    private const val FLAG_FILE = "PENDING.flag"
 
     fun install(context: Context) {
         val appContext = context.applicationContext
@@ -43,11 +44,24 @@ object CrashJournal {
             |$trace
             """.trimMargin(),
         )
+        // Drapeau : au prochain lancement, l'app affichera CE rapport d'abord
+        // (ecran minimaliste sans Compose — voir MainActivity).
+        File(dir, FLAG_FILE).writeText("1")
         // Purge : ne garde que les MAX_REPORTS plus récents.
         dir.listFiles()
+            ?.filter { it.name != FLAG_FILE }
             ?.sortedByDescending { it.name }
             ?.drop(MAX_REPORTS)
             ?.forEach { it.delete() }
+    }
+
+    /** Vrai si un plantage non encore consulté attend. */
+    fun hasPendingReport(context: Context): Boolean =
+        File(File(context.filesDir, "crash"), FLAG_FILE).exists()
+
+    /** L'utilisateur a vu le rapport : reprise normale au prochain lancement. */
+    fun clearPending(context: Context) {
+        runCatching { File(File(context.filesDir, "crash"), FLAG_FILE).delete() }
     }
 
     /** Extrait du dernier plantage (null si aucun). Pour affichage À propos. */
