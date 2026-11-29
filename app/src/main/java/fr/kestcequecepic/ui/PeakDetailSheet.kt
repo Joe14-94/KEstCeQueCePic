@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import fr.kestcequecepic.core.wrap180
 import fr.kestcequecepic.data.PeakSight
+import fr.kestcequecepic.data.Visibility
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -95,7 +96,11 @@ fun PeakDetailSheet(
             if (sight.occluded) {
                 DetailRow(
                     "Relief",
-                    "masqué derrière une crête — pas visible depuis ici",
+                    when (sight.visibility) {
+                        Visibility.HIDDEN -> "fortement masqué derrière une crête — invisible depuis ici"
+                        Visibility.DIMMED -> "légèrement sous la ligne de crête — probablement masqué"
+                        Visibility.VISIBLE -> "visible"
+                    },
                 )
             }
             cameraAzDeg?.let { camAz ->

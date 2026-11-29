@@ -29,6 +29,23 @@ object Changelog {
 
     val versions: List<AppVersion> = listOf(
         AppVersion(
+            versionCode = 13,
+            versionName = "0.4.5",
+            date = "29 nov. 2026",
+            headline = "Occlusion en 3 niveaux + lisibilité plein soleil",
+            improvements = listOf(
+                "Sommets derrière une crête : désormais en 3 niveaux — visible / " +
+                    "grisé (légèrement sous la crête) / MASQUÉ (fortement sous la crête)",
+                "Rayons d'horizon démarrant à ~900 m : le pixel propre de l'observateur " +
+                    "(~460 m/pixel, en pente il peut dépasser le vrai sol de 400+ m) ne " +
+                    "produit plus de muraille fantôme",
+                "Ancrage : l'altitude déclarée (GPS ou saisie manuelle) prime quand elle " +
+                    "est plausible ; sinon le sol du modèle",
+                "Lisibilité en plein soleil : fond sombre arrondi + halo noir derrière " +
+                    "chaque étiquette (vue caméra et photos)",
+            ),
+        ),
+        AppVersion(
             versionCode = 12,
             versionName = "0.4.4",
             date = "29 nov. 2026",

@@ -30,6 +30,7 @@ import fr.kestcequecepic.data.PeakSight
 import fr.kestcequecepic.data.PeakSource
 import fr.kestcequecepic.data.AppVersion
 import fr.kestcequecepic.data.TerrainSource
+import fr.kestcequecepic.data.Visibility
 import fr.kestcequecepic.data.normalizeName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -400,13 +401,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 // Blindage : aucun calcul terrain ne doit pouvoir tuer l'app.
                 runCatching {
-                    // ANCRAGE AU SOL DEM : a ~460 m/pixel, l'altitude utilisateur
-                    // peut etre SOUS le pixel DEM (Pralognan : village 1420 m,
-                    // pixel 1885 m). Partir sous le sol du DEM produisait un mur
-                    // fantome de +49 deg dans toutes les directions (retour
-                    // terrain v0.4.3) : on part du sol que le DEM connait.
-                    val demGround = terrain.elevationAt(pos.latDeg, pos.lonDeg).toDouble()
-                    val anchorAlt = if (demGround > 0.0) demGround else pos.altM
+                // Ancrage intelligent : l'altitude déclarée (GPS ou saisie
+                // manuelle) prime quand elle est plausible ; sinon le sol du DEM
+                // (le pixel de ~460 m peut dépasser le vrai sol de 400+ m en pente).
+                val demGround = terrain.elevationAt(pos.latDeg, pos.lonDeg).toDouble()
+                val anchorAlt =
+                    if (pos.altM > demGround - 600.0) pos.altM else demGround
                     HorizonComputer.compute(
                         sampler = { lat, lon -> terrain.elevationAt(lat, lon) },
                         obsLatDeg = pos.latDeg,
@@ -438,10 +438,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // affiche dans la barre de statut.
         if (ds == DataSource.PREPARING_EUROPE) return emptyList()
 
-        fun occlusionOf(azDeg: Double, elDeg: Double): Boolean {
-            // Marge de 0,12° pour la resolution du modele et l'interpolation.
-            return horizon != null &&
-                elDeg < Math.toDegrees(HorizonComputer.angleAt(horizon, azDeg).toDouble()) - 0.12
+        fun occlusionOf(azDeg: Double, elDeg: Double, distKm: Double): Visibility {
+            // Sommets proches (< 2 km) : pas d'occlusion (le DEM à ~460 m/pixel
+            // ne résout pas le relief immédiat).
+            if (distKm < 2.0) return Visibility.VISIBLE
+            if (horizon == null) return Visibility.VISIBLE
+            val horizonDeg =
+                Math.toDegrees(HorizonComputer.angleAt(horizon, azDeg).toDouble())
+            return when {
+                elDeg < horizonDeg - 1.5 -> Visibility.HIDDEN // fortement masqué
+                elDeg < horizonDeg - 0.12 -> Visibility.DIMMED // légèrement masqué
+                else -> Visibility.VISIBLE
+            }
         }
 
         // Selection ECONOME : proche + plus hauts sommets (au lieu des ~27 000
@@ -457,8 +465,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         )
 
         val pool = candidates.map { p ->
-            p.toSight(pos, MarkerKind.PEAK, nameLang)
-                .let { it.copy(occluded = occlusionOf(it.azDeg, it.elDeg)) }
+            val s = p.toSight(pos, MarkerKind.PEAK, nameLang)
+            s.copy(visibility = occlusionOf(s.azDeg, s.elDeg, s.groundDistKm))
         } +
             favorites.mapNotNull { fav ->
                 val within = run {
@@ -467,8 +475,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     dx * dx + dy * dy <= RADIUS_KM * RADIUS_KM
                 }
                 if (!within) return@mapNotNull null
-                fav.toSight(pos, nameLang)
-                    .let { it.copy(occluded = occlusionOf(it.azDeg, it.elDeg)) }
+                val s = fav.toSight(pos, nameLang)
+                s.copy(visibility = occlusionOf(s.azDeg, s.elDeg, s.groundDistKm))
             }
 
         return pool

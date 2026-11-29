@@ -18,6 +18,7 @@ import fr.kestcequecepic.core.wrap180
 import fr.kestcequecepic.core.wrap360
 import fr.kestcequecepic.data.MarkerKind
 import fr.kestcequecepic.data.PeakSight
+import fr.kestcequecepic.data.Visibility
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -262,6 +263,7 @@ object OverlayBitmapRenderer {
         // --- Sommets (ordre d'importance fourni par l'appelant) ---
         val occupied = ArrayList<RectF>(sights.size)
         for (sight in sights) {
+            if (sight.visibility == Visibility.HIDDEN) continue
             val dx = wrap180(sight.azDeg - centerAz)
             if (abs(dx) > hFovDeg / 2.0 + 6.0) continue
             val px = w / 2f + dx.toFloat() * pxPerDegX
@@ -289,6 +291,38 @@ object OverlayBitmapRenderer {
 
             namePaint.alpha = (labelAlpha(sight) * 255).toInt()
             subPaint.alpha = (labelAlpha(sight) * 255).toInt()
+
+            // Lisibilité plein soleil : fond sombre arrondi + halo noir
+            // derrière le texte (même traitement que la vue caméra).
+            val padX = w / 140f
+            val padY = w / 260f
+            val bg = Paint().apply { color = 0x99000000.toInt(); isAntiAlias = true }
+            canvas.drawRoundRect(
+                topLeftX - padX,
+                topLeftY - padY,
+                topLeftX + boxW + padX,
+                topLeftY + boxH + padY,
+                w / 90f,
+                w / 90f,
+                bg,
+            )
+            val haloName = Paint(namePaint).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = w / 220f
+                color = 0xCC000000.toInt()
+            }
+            val haloSub = Paint(subPaint).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = w / 260f
+                color = 0xCC000000.toInt()
+            }
+            canvas.drawText(sight.displayName, topLeftX, topLeftY + namePaint.fontSpacing * 0.9f, haloName)
+            canvas.drawText(
+                sub,
+                topLeftX,
+                topLeftY + namePaint.fontSpacing + subPaint.fontSpacing * 0.9f,
+                haloSub,
+            )
             canvas.drawText(sight.displayName, topLeftX, topLeftY + namePaint.fontSpacing * 0.9f, namePaint)
             canvas.drawText(
                 sub,

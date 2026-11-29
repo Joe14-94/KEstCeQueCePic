@@ -20,7 +20,10 @@ object HorizonComputer {
     private const val R_EFF = EARTH_R * 7.0 / 6.0 // réfraction standard
     private const val AZ_STEP_DEG = 0.5
     const val AZ_COUNT = 720 // 360 / 0.5
-    private const val D_START = 400.0 // m
+    // Rayons commençant à ~900 m : à ~460 m/pixel, le pixel propre de
+    // l'observateur peut être 400+ m au-dessus du vrai sol en pente —
+    // il produisait une muraille fantôme à +49° (retour terrain v0.4.3/v0.4.4).
+    private const val D_START = 900.0 // m
     private const val D_GROWTH = 1.035
     private const val D_MAX = 300_000.0
     private const val BEST_INIT = -0.15 // rad (~ -8.6°, sous l'horizon marin)

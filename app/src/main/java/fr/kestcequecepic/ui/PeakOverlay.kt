@@ -5,11 +5,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
@@ -24,6 +26,7 @@ import fr.kestcequecepic.core.OrientationAngles
 import fr.kestcequecepic.core.wrap180
 import fr.kestcequecepic.data.MarkerKind
 import fr.kestcequecepic.data.PeakSight
+import fr.kestcequecepic.data.Visibility
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
@@ -124,6 +127,7 @@ fun layoutPeaks(
     val out = ArrayList<PeakLayout>(sights.size)
 
     for (sight in sights) {
+        if (sight.visibility == Visibility.HIDDEN) continue // fortement masqué : invisible
         val dx = wrap180(sight.azDeg - centerAz)
         if (abs(dx) > m.hFovDeg / 2.0 + 6.0) continue
         val px = w / 2f + dx.toFloat() * pxPerDegX
@@ -331,8 +335,9 @@ fun PeakOverlay(
         // --- Sommets (positions partagees avec le test de tap) ---
         val items = layoutPeaks(w, h, centerAz, centerEl, sights, textMeasurer, m)
         for (item in items) {
+            if (item.sight.visibility == Visibility.HIDDEN) continue
             // Profondeur visuelle : 1er plan / 2nd plan / arriere-plan
-            // (couleurs), sommets masques (gris estompes).
+            // (couleurs), sommets faiblement masques (grises).
             val (stemArgb, dotArgb) = markerColors(item.sight)
             val stemColor = Color(stemArgb)
             val dotColor = Color(dotArgb)
@@ -348,6 +353,33 @@ fun PeakOverlay(
                 radius = m.dotRadiusPx * dotScale(item.sight),
                 center = item.marker,
             )
+
+            // Lisibilité en plein soleil : fond sombre arrondi + halo noir
+            // derrière le texte (standard des applications AR).
+            val padX = 6.dp.toPx()
+            val padY = 3.dp.toPx()
+            val boxW = maxOf(item.nameLayout.size.width, item.subLayout.size.width).toFloat()
+            val boxH = item.nameLayout.size.height + item.subLayout.size.height
+            val bgRect = Rect(
+                item.topLeft.x - padX,
+                item.topLeft.y - padY,
+                item.topLeft.x + boxW + padX,
+                item.topLeft.y + boxH + padY,
+            )
+            drawRoundRect(
+                color = Color(0x99000000),
+                topLeft = Offset(bgRect.left, bgRect.top),
+                size = Size(bgRect.width, bgRect.height),
+                cornerRadius = CornerRadius(6.dp.toPx()),
+                style = Fill,
+            )
+            // Halo : passe 1 contour noir épais, passe 2 texte blanc plein.
+            drawText(
+                item.nameLayout,
+                topLeft = item.topLeft,
+                color = Color(0xCC000000),
+                drawStyle = Stroke(width = 3.dp.toPx() / 3f),
+            )
             drawText(
                 item.nameLayout,
                 topLeft = item.topLeft,
@@ -356,7 +388,13 @@ fun PeakOverlay(
             drawText(
                 item.subLayout,
                 topLeft = Offset(item.topLeft.x, item.topLeft.y + item.nameLayout.size.height),
-                color = Color(0xFFB9C7C4).copy(alpha = textAlpha),
+                color = Color(0xCC000000),
+                drawStyle = Stroke(width = 2.dp.toPx() / 3f),
+            )
+            drawText(
+                item.subLayout,
+                topLeft = Offset(item.topLeft.x, item.topLeft.y + item.nameLayout.size.height),
+                color = Color(0xFFD8E4E1).copy(alpha = textAlpha),
             )
         }
 

@@ -43,6 +43,7 @@ import fr.kestcequecepic.AppViewModel
 import fr.kestcequecepic.core.wrap180
 import fr.kestcequecepic.core.wrap360
 import fr.kestcequecepic.data.PeakSight
+import fr.kestcequecepic.data.Visibility
 
 /**
  * Liste des sommets autour (triés par distance) + recherche par nom.
@@ -173,7 +174,12 @@ private fun PeakRow(
             )
             if (hasPosition && sight.groundDistKm > 0.0) {
                 Text(
-                    text = subText(sight) + if (sight.occluded) " · masqué" else "",
+                    text = subText(sight) +
+                        when (sight.visibility) {
+                            Visibility.HIDDEN -> " · masqué"
+                            Visibility.DIMMED -> " · derrière une crête"
+                            Visibility.VISIBLE -> ""
+                        },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

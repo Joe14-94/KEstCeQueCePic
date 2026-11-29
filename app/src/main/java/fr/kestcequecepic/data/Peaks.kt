@@ -24,6 +24,13 @@ data class FavPoint(
     val custom: Boolean,
 )
 
+/** Visibilité d'un sommet par rapport au relief réel. */
+enum class Visibility {
+    VISIBLE, // au-dessus de la crête
+    DIMMED,  // légèrement sous la crête : affiché grisé
+    HIDDEN,  // fortement sous la crête : masqué de la vue
+}
+
 /** Un sommet « vu » : angles et distances depuis la position courante. */
 data class PeakSight(
     val peak: Peak,
@@ -35,9 +42,12 @@ data class PeakSight(
     val kind: MarkerKind = MarkerKind.PEAK,
     /** Nom affiché selon la préférence de langue (local ou français). */
     val displayName: String = peak.name,
-    /** Vrai si le sommet est masqué derrière une crête (calcul d'horizon). */
-    val occluded: Boolean = false,
-)
+    /** Visibilité par rapport au relief (occlusion). */
+    val visibility: Visibility = Visibility.VISIBLE,
+) {
+    /** Compatibilité : vrai si masqué (grisé ou caché). */
+    val occluded: Boolean get() = visibility != Visibility.VISIBLE
+}
 
 /**
  * Source de sommets. M0 : jeu de demonstration.

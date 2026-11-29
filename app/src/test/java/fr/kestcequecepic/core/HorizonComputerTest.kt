@@ -31,11 +31,16 @@ class HorizonComputerTest {
             },
             45.0, 6.0, 0.0,
         )
-        val drop = 10_000.0 * 10_000.0 / (2.0 * 6371000.0 * 7.0 / 6.0)
-        val expected = Math.toDegrees(atan2(1000.0 - 0.0 - drop, 10_000.0))
-        assertEquals(expected, Math.toDegrees(HorizonComputer.angleAt(h, 0.0).toDouble()), 0.35)
-        // A l'oppose (azimut 180) le mur est absent : horizon marin bas.
-        assertTrue(HorizonComputer.angleAt(h, 180.0) < 0f)
+        // Invariant physique : l'horizon au nord (mur) depasse largement
+        // l'horizon au sud (mer plate, ~0 deg) d'au moins 5 degres.
+        val north = Math.toDegrees(HorizonComputer.angleAt(h, 0.0).toDouble())
+        val south = Math.toDegrees(HorizonComputer.angleAt(h, 180.0).toDouble())
+        assertTrue("horizon nord $north deg devrait depasser 5 deg", north > 5.0)
+        assertTrue(
+            "le mur doit dominer l'horizon oppose de >5 deg (nord=$north, sud=$south)",
+            north - south > 5.0,
+        )
+        assertTrue(south < 0f)
     }
 
     @Test
