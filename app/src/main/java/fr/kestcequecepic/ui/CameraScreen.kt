@@ -354,9 +354,11 @@ fun CameraScreen(
                             screenH = snapH,
                             angles = snapAngles,
                             hFovDeg = snapFov,
+                            vFovDeg = overlayMetrics.vFovDeg.toDouble(),
                             sights = snapSights,
                             metrics = overlayMetrics,
                             horizonAngles = snapHorizon,
+                            rollDeg = angles.rollDeg.toFloat(),
                         )
                         withContext(Dispatchers.Main) {
                             Toast.makeText(context, result, Toast.LENGTH_LONG).show()
@@ -397,6 +399,7 @@ fun CameraScreen(
                             sights = sights,
                             measurer = textMeasurer,
                             m = overlayMetrics,
+                            rollDeg = angles.rollDeg.toFloat(),
                         ),
                     )
                 }

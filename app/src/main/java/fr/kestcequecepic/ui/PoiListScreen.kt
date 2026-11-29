@@ -64,7 +64,7 @@ fun PoiListScreen(vm: AppViewModel, onBack: () -> Unit, onGoCamera: () -> Unit) 
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val position by vm.position.collectAsStateWithLifecycle()
     val angles by vm.angles.collectAsStateWithLifecycle()
-    val declination by vm.declinationDeg.collectAsStateWithLifecycle()
+    val cameraAz by vm.cameraAzimuthDeg.collectAsStateWithLifecycle()
 
     // Import GPX via le sélecteur de fichiers (SAF, aucune permission).
     val importPicker = rememberLauncherForActivityResult(
@@ -73,7 +73,7 @@ fun PoiListScreen(vm: AppViewModel, onBack: () -> Unit, onGoCamera: () -> Unit) 
         uri ?: return@rememberLauncherForActivityResult
         // Parse hors du thread principal (audit) ; on compte les AJOUTS réels.
         scope.launch {
-            val points = with(kotlinx.coroutines.Dispatchers.IO) { PoiGpx.parse(context, uri) }
+            val points = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { PoiGpx.parse(context, uri) }
             if (points.isEmpty()) {
                 Toast.makeText(context, "Aucun <wpt> trouvé dans ce fichier", Toast.LENGTH_LONG).show()
             } else {
@@ -130,7 +130,7 @@ fun PoiListScreen(vm: AppViewModel, onBack: () -> Unit, onGoCamera: () -> Unit) 
                     )
                 }
             } else {
-                val cameraAz = position?.let { trueAzimuthDeg(angles.azimuthDeg, declination) }
+                val cameraAz = if (position != null) cameraAz else null
                 LazyColumn(Modifier.fillMaxSize()) {
                     items(favorites, key = { it.id }) { fav ->
                         PoiRow(

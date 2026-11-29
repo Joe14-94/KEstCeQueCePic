@@ -29,6 +29,23 @@ object Changelog {
 
     val versions: List<AppVersion> = listOf(
         AppVersion(
+            versionCode = 20,
+            versionName = "0.6.3",
+            date = "29 nov. 2026",
+            headline = "Second audit : roulis, GPX, favoris, géoïde exact, listes alignées",
+            improvements = listOf(
+                "🔴 Roulis : rotation autour du CENTRE de l'écran (l'ancien code décalait " +
+                    "de ~110 px à 5°) ; le tap sur étiquette et les photos suivent la même rotation",
+                "🟠 Altitude GPS exacte via AltitudeConverterCompat (EGM96 embarqué par AndroidX)",
+                "🟠 Import GPX sur thread IO (withContext) ; favoris écrits de façon atomique",
+                "🟠 COARSE déclarée dans le manifeste ; listes POI/sommets alignées sur l'azimut calibré",
+                "🟠 Photos : pied de page ODbL en ASCII propre + roulis appliqué",
+                "🟠 Baromètre : ancrage uniquement si écart > 15 m, précision verticale utilisée",
+                "🟠 ETA : D+ cumulé depuis le profil de pente (plus le dénivelé net)",
+                "🟠 R8 allégé et validé sur appareil réel (Pixel 10 Pro) : aucun plantage",
+            ),
+        ),
+        AppVersion(
             versionCode = 19,
             versionName = "0.6.2",
             date = "29 nov. 2026",

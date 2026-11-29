@@ -3,7 +3,6 @@ package fr.kestcequecepic
 import android.app.Application
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import fr.kestcequecepic.core.Accessibility
@@ -26,6 +25,7 @@ import fr.kestcequecepic.core.setManualPosition
 import fr.kestcequecepic.core.calibAzOffsetDeg
 import fr.kestcequecepic.core.setUiSettings
 import fr.kestcequecepic.core.settingsStore
+import fr.kestcequecepic.core.trueAzimuthDeg
 import fr.kestcequecepic.core.wrap180
 import fr.kestcequecepic.data.BundledPeakSource
 import fr.kestcequecepic.data.Changelog
@@ -360,6 +360,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 toAltM = sight.peak.eleM.toDouble().coerceAtLeast(1.0),
             )
             val dPlus = (sight.peak.eleM - pos.altM).toInt().coerceAtLeast(0)
+            // D+ CUMULÉ depuis le profil de pente (audit : le net sous-estime le temps).
+            val dPlusReal = prof.dPlusCumulM.coerceAtLeast(dPlus)
             val dMinus = (pos.altM - sight.peak.eleM).toInt().coerceAtLeast(0)
             val pace = EtaCalculator.Pace(
                 flatKmh = s.paceFlatKmh,
@@ -389,18 +391,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         .map { p -> favoritesFromJson(p[SettingsKeys.FAVORITES_JSON] ?: "[]") }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    private fun writeFavorites(points: List<FavPoint>) {
+    private fun updateFavorites(transform: (List<FavPoint>) -> List<FavPoint>) {
         viewModelScope.launch {
-            // Atomique : la transformation se fait DANS edit{} (bug audit :
-            // deux appuis rapides perdaient une modification avec read-then-write).
+            // ATOMIQUE (audit) : on relit le JSON courant DANS edit{} puis on
+            // applique la transformation — deux appuis rapides ne se perdent plus.
             runCatching {
                 val app = getApplication<Application>()
                 app.settingsStore.edit { p ->
-                    p[SettingsKeys.FAVORITES_JSON] = favoritesToJson(points)
+                    val current = favoritesFromJson(p[SettingsKeys.FAVORITES_JSON] ?: "[]")
+                    p[SettingsKeys.FAVORITES_JSON] = favoritesToJson(transform(current))
                 }
             }
         }
     }
+
+    private fun writeFavorites(points: List<FavPoint>) =
+        updateFavorites { points }
 
     /** Ajoute/retire un sommet (ou waypoint) — le coeur de la fiche. */
     fun toggleFavorite(peak: Peak, displayName: String = peak.name) {
@@ -530,6 +536,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(10_000), 0.0)
+
+    /**
+     * Azimut VRAI courant (avec déclinaison + décalage manuel + calibration),
+     * pour TOUS les écrans (audit : les listes l'ignoraient avant).
+     */
+    val cameraAzimuthDeg: StateFlow<Double?> = combine(angles, declinationDeg, settings, positionStable) { a, d, s, pos ->
+        if (pos == null) null
+        else trueAzimuthDeg(a.azimuthDeg, d, s.compassOffsetDeg, s.calibAzOffsetDeg)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(10_000), null)
+
 
     /** Vrai si le champ magnetique ambiant s'ecarte du champ attendu (WMM). */
     val compassDisturbed: StateFlow<Boolean> =
@@ -831,8 +847,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             location.collect { fix ->
                 // Uniquement sur fix FIABLE (précision < 20 m), corrigé du géoïde.
                 fix?.let {
-                    if (!it.hasAccuracy() || it.accuracy < 20f) {
-                        baro.reanchor(it.altitude - GeoidHeight.at(it.latitude, it.longitude))
+                    // Précision VERTICALE (audit : accuracy = horizontal).
+                    val vAcc = if (it.hasVerticalAccuracy()) it.verticalAccuracyMeters else 20f
+                    if (vAcc < 15f) {
+                        val altMsl = it.altitude // déjà corrigée MSL par LocationTracker
+                        val current = baro.altitudeM.value
+                        // On ne re-ancore que si l'écart est significatif (>15 m)
+                        // ou au premier fix — sinon le baro hérite du bruit GPS.
+                        if (current == null || Math.abs(current - altMsl) > 15.0) {
+                            baro.reanchor(altMsl)
+                        }
                     }
                 }
             }

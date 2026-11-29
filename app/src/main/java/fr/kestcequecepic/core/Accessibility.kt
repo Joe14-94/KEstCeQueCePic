@@ -29,6 +29,7 @@ object Accessibility {
         val level: Level,
         val maxSlopeDegNear: Double, // pente max sur les 300 derniers m
         val avgSlopeDeg: Double,     // pente moyenne sur tout le trajet
+        val dPlusCumulM: Int,        // dénivelé CUMULÉ (somme des hausses) — pour l'ETA
         val samples: Int,
     )
 
@@ -55,6 +56,7 @@ object Accessibility {
         val n = (distM / step).toInt().coerceIn(1, 600)
         var maxNear = 0.0
         var sumSlope = 0.0
+        var dPlusCumul = 0.0
         var prevH = fromAltM
         var prevD = 0.0
         var samples = 0
@@ -71,7 +73,7 @@ object Accessibility {
                 val absSlope = kotlin.math.abs(slope)
                 sumSlope += absSlope
                 samples++
-                // Pente max sur les 300 derniers mètres (approche du repère)
+                if (dh > 0) dPlusCumul += dh // D+ cumulé (audit : pas le dénivelé net)
                 if (distM - d <= 300.0) maxNear = maxOf(maxNear, absSlope)
                 prevH = h
                 prevD = d
@@ -86,6 +88,6 @@ object Accessibility {
             maxNear > 30.0 -> Level.DIFFICULT
             else -> Level.TRAIL
         }
-        return Profile(level, maxNear, avgSlope, samples)
+        return Profile(level, maxNear, avgSlope, dPlusCumul.toInt(), samples)
     }
 }

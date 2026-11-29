@@ -25,8 +25,8 @@ android {
         applicationId = "fr.kestcequecepic"
         minSdk = 26
         targetSdk = 36
-        versionCode = 19
-        versionName = "0.6.2"
+        versionCode = 20
+        versionName = "0.6.3"
     }
 
     signingConfigs {
@@ -97,6 +97,8 @@ dependencies {
     // Divers
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("androidx.datastore:datastore-preferences:1.1.6")
+    // Conversion altitude ellipsoïde WGS84 -> niveau de la mer (EGM96 embarqué, hors-ligne, exact)
+    implementation("androidx.core:core-location-altitude:1.0.1")
 
     // Tests unitaires (JVM pur : geodesie + modele magnetique)
     testImplementation("junit:junit:4.13.2")

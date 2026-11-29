@@ -12,13 +12,11 @@ import android.graphics.Typeface
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import fr.kestcequecepic.core.OrientationAngles
 import fr.kestcequecepic.core.HorizonComputer
+import fr.kestcequecepic.core.OrientationAngles
 import fr.kestcequecepic.core.wrap180
-import fr.kestcequecepic.core.wrap360
 import fr.kestcequecepic.data.MarkerKind
 import fr.kestcequecepic.data.PeakSight
-import fr.kestcequecepic.data.Visibility
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -26,25 +24,17 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
-import kotlin.math.min
 
 /**
- * Â« Photographier la vue Â» : grave la superposition AR (boussole, horizon,
- * Ã©tiquettes) sur la photo capturÃ©e par la camÃ©ra, puis enregistre dans la
- * galerie. 100 % local, aucune autorisation supplÃ©mentaire.
- *
- * Alignement : la photo (4:3) est recadrÃ©e au centre selon l'aspect de
- * l'Ã©cran, exactement comme le fait l'aperÃ§u (FILL_CENTER) â€” la superposition
- * calquÃ©e reste donc juste, zoom compris.
+ * "Photographier la vue" : grave la superposition AR (boussole, horizon,
+ * silhouette, etiquettes) sur la photo, en appliquant la MEME rotation de
+ * roulis que l'ecran (audit : sinon la photo ne correspond plus a la vue).
+ * 100 % local. Fichier source en UTF-8 pur (pas de BOM, pas de double encodage).
  */
 object PhotoSaver {
 
-    /** Plafond de resolution (cote long) des photos composees. */
     private const val MAX_OUTPUT_DIM_PX = 4096
 
-    /**
-     * @return message descriptif du rÃ©sultat (chemin ou erreur).
-     */
     fun saveWithOverlay(
         context: Context,
         photo: Bitmap,
@@ -53,50 +43,46 @@ object PhotoSaver {
         screenH: Float,
         angles: OrientationAngles,
         hFovDeg: Double,
+        vFovDeg: Double,
         sights: List<PeakSight>,
         metrics: OverlayMetrics,
         horizonAngles: FloatArray? = null,
+        rollDeg: Float = 0f,
     ): String {
-        // 1. Redressement + plafonnement de resolution en UNE passe :
-        //    une capture 108 Mpx non limitee provoquait des copies bitmap
-        //    de ~200 Mo (risque d'OOM). 4096 px de long est tres suffisant
-        //    pour une photo de panorama.
+        // 1. Redressement + plafond de resolution en UNE passe (anti-OOM).
         var bitmap = photo
         val matrix = Matrix()
-        if (rotationDegrees != 0) {
-            matrix.postRotate(rotationDegrees.toFloat())
-        }
+        if (rotationDegrees != 0) matrix.postRotate(rotationDegrees.toFloat())
         val maxDim = max(bitmap.width, bitmap.height).toFloat()
         if (maxDim > MAX_OUTPUT_DIM_PX) {
             val downScale = MAX_OUTPUT_DIM_PX / maxDim
             matrix.postScale(downScale, downScale)
         }
         if (!matrix.isIdentity) {
-            bitmap = Bitmap.createBitmap(
-                bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true,
-            )
+            bitmap = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
         }
 
-        // 2. Recadrage central Ã  l'aspect de l'Ã©cran (mimique du FILL_CENTER de l'aperÃ§u).
+        // 2. Recadrage central a l'aspect de l'ecran (mimique FILL_CENTER de l'aperçu).
         val targetAspect = screenW / screenH
         val photoAspect = bitmap.width.toFloat() / bitmap.height.toFloat()
         val crop = if (photoAspect > targetAspect) {
             val cropW = (bitmap.height * targetAspect).toInt()
-            val left = (bitmap.width - cropW) / 2
-            Bitmap.createBitmap(bitmap, left, 0, cropW, bitmap.height)
+            Bitmap.createBitmap(bitmap, (bitmap.width - cropW) / 2, 0, cropW, bitmap.height)
         } else {
             val cropH = (bitmap.width / targetAspect).toInt()
-            val top = (bitmap.height - cropH) / 2
-            Bitmap.createBitmap(bitmap, 0, top, bitmap.width, cropH)
+            Bitmap.createBitmap(bitmap, 0, (bitmap.height - cropH) / 2, bitmap.width, cropH)
         }
 
-        // 3. Composition : photo + superposition (Ã©chelle = cropW / screenW).
+        // 3. Composition : photo + superposition, AVEC rotation de roulis identique a l'ecran.
         val out = Bitmap.createBitmap(crop.width, crop.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawBitmap(crop, 0f, 0f, null)
         val scale = crop.width / screenW
         canvas.save()
         canvas.scale(scale, scale)
+        if (rollDeg != 0f) {
+            canvas.rotate(-rollDeg, screenW / 2f, screenH / 2f)
+        }
         OverlayBitmapRenderer.draw(
             canvas = canvas,
             w = screenW,
@@ -104,14 +90,14 @@ object PhotoSaver {
             centerAz = angles.azimuthDeg,
             centerEl = -angles.pitchDeg,
             hFovDeg = hFovDeg,
-            vFovDeg = metrics.vFovDeg,
+            vFovDeg = vFovDeg,
             sights = sights,
             metrics = metrics,
             horizonAngles = horizonAngles,
         )
         canvas.restore()
 
-        // 4. Enregistrement (MediaStore sans permission sur API 29+).
+        // 4. Enregistrement (MediaStore, aucune permission sur API 29+).
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val name = "KEstCeQueCePic_$stamp.jpg"
         return try {
@@ -127,28 +113,28 @@ object PhotoSaver {
                 }
                 val resolver = context.contentResolver
                 val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                    ?: return "Ã‰chec : galerie indisponible"
+                    ?: return "Echec : galerie indisponible"
                 resolver.openOutputStream(uri)?.use { out.compress(Bitmap.CompressFormat.JPEG, 92, it) }
                 values.clear()
                 values.put(MediaStore.Images.Media.IS_PENDING, 0)
                 resolver.update(uri, values, null, null)
-                "Photo enregistrÃ©e dans Pictures/KEstCeQueCePic"
+                "Photo enregistree dans Pictures/KEstCeQueCePic"
             } else {
                 val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "KEstCeQueCePic")
                 dir.mkdirs()
                 val file = File(dir, name)
                 file.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 92, it) }
-                "Photo enregistrÃ©e : ${file.absolutePath}"
+                "Photo enregistree : ${file.absolutePath}"
             }
         } catch (e: Exception) {
-            "Ã‰chec de l'enregistrement : ${e.message}"
+            "Echec de l'enregistrement : ${e.message}"
         }
     }
 }
 
 /**
  * Rendu de la superposition sur un android.graphics.Canvas (photos).
- * Miroir de PeakOverlay, indÃ©pendant de Compose, rÃ©utilise subText().
+ * Miroir de PeakOverlay, independant de Compose.
  */
 object OverlayBitmapRenderer {
 
@@ -218,7 +204,7 @@ object OverlayBitmapRenderer {
             az += 15.0
         }
 
-        // --- Silhouette du terrain (M2) â€” angles RADIANS -> degres ---
+        // --- Silhouette du terrain ---
         if (horizonAngles != null) {
             val path = android.graphics.Path()
             var started = false
@@ -260,10 +246,10 @@ object OverlayBitmapRenderer {
             }
         }
 
-        // --- Sommets (ordre d'importance fourni par l'appelant) ---
+        // --- Sommets ---
         val occupied = ArrayList<RectF>(sights.size)
         for (sight in sights) {
-            if (sight.visibility == Visibility.HIDDEN) continue
+            if (sight.visibility == fr.kestcequecepic.data.Visibility.HIDDEN) continue
             val dx = wrap180(sight.azDeg - centerAz)
             if (abs(dx) > hFovDeg / 2.0 + 6.0) continue
             val px = w / 2f + dx.toFloat() * pxPerDegX
@@ -292,8 +278,7 @@ object OverlayBitmapRenderer {
             namePaint.alpha = (labelAlpha(sight) * 255).toInt()
             subPaint.alpha = (labelAlpha(sight) * 255).toInt()
 
-            // Lisibilité plein soleil : fond sombre arrondi + halo noir
-            // derrière le texte (même traitement que la vue caméra).
+            // Lisibilite plein soleil : fond sombre arrondi + halo noir.
             val padX = w / 140f
             val padY = w / 260f
             val bg = Paint().apply { color = 0x99000000.toInt(); isAntiAlias = true }
@@ -317,29 +302,19 @@ object OverlayBitmapRenderer {
                 color = 0xCC000000.toInt()
             }
             canvas.drawText(sight.displayName, topLeftX, topLeftY + namePaint.fontSpacing * 0.9f, haloName)
-            canvas.drawText(
-                sub,
-                topLeftX,
-                topLeftY + namePaint.fontSpacing + subPaint.fontSpacing * 0.9f,
-                haloSub,
-            )
+            canvas.drawText(sub, topLeftX, topLeftY + namePaint.fontSpacing + subPaint.fontSpacing * 0.9f, haloSub)
             canvas.drawText(sight.displayName, topLeftX, topLeftY + namePaint.fontSpacing * 0.9f, namePaint)
-            canvas.drawText(
-                sub,
-                topLeftX,
-                topLeftY + namePaint.fontSpacing + subPaint.fontSpacing * 0.9f,
-                subPaint,
-            )
+            canvas.drawText(sub, topLeftX, topLeftY + namePaint.fontSpacing + subPaint.fontSpacing * 0.9f, subPaint)
             namePaint.alpha = 255
             subPaint.alpha = 255
         }
 
-        // --- Attribution ODbL (obligatoire pour les donnees OpenStreetMap) ---
+        // --- Attribution (ASCII pur : pas de risque d'encodage) ---
         val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xB3FFFFFF.toInt()
             textSize = m.subFontSizePx * 0.95f
         }
-        val footer = "KEstCeQueCePic Â· Â© contributeurs OpenStreetMap (ODbL)"
+        val footer = "KEstCeQueCePic - (c) OpenStreetMap contributors (ODbL) - terrain SRTM/GMTED/EU-DEM"
         val footerW = footerPaint.measureText(footer)
         val pad = m.subFontSizePx * 0.6f
         val bgPaint = Paint().apply { color = 0x66000000 }

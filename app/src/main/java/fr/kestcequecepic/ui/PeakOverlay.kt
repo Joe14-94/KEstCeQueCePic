@@ -190,17 +190,33 @@ fun peakAt(
     sights: List<PeakSight>,
     measurer: TextMeasurer,
     m: OverlayMetrics,
+    rollDeg: Float = 0f,
 ): PeakSight? {
+    // L'overlay est dessiné tourné de -roll ; pour tester le tap, on remet le
+    // point dans le repère de l'overlay (rotation inverse autour du centre).
+    val tapLocal = if (rollDeg != 0f) {
+        val rad = Math.toRadians(rollDeg.toDouble()) // inverse de -rollDeg
+        val cx = w / 2f
+        val cy = h / 2f
+        val dx = tap.x - cx
+        val dy = tap.y - cy
+        Offset(
+            cx + (dx * Math.cos(rad) - dy * Math.sin(rad)).toFloat(),
+            cy + (dx * Math.sin(rad) + dy * Math.cos(rad)).toFloat(),
+        )
+    } else {
+        tap
+    }
     val layouts = layoutPeaks(w, h, centerAz, centerEl, sights, measurer, m)
     layouts
-        .filter { it.hitRect.contains(tap) }
-        .minByOrNull { (it.marker - tap).getDistanceSquared() }
+        .filter { it.hitRect.contains(tapLocal) }
+        .minByOrNull { (it.marker - tapLocal).getDistanceSquared() }
         ?.let { return it.sight }
     // Secours : repere le plus proche si le doigt est rate de peu.
     val radiusPx = m.hitPadPx * 2f
     return layouts
-        .minByOrNull { (it.marker - tap).getDistanceSquared() }
-        ?.takeIf { (it.marker - tap).getDistanceSquared() <= radiusPx * radiusPx }
+        .minByOrNull { (it.marker - tapLocal).getDistanceSquared() }
+        ?.takeIf { (it.marker - tapLocal).getDistanceSquared() <= radiusPx * radiusPx }
         ?.sight
 }
 
@@ -229,11 +245,13 @@ fun PeakOverlay(
 
         // Roulis (audit) : le téléphone penché fait tourner l'image caméra ;
         // on tourne tout l'overlay de -roll autour du centre pour coller à l'image.
-        // Roulis : rotation autour du centre via DrawTransform (pivot = centre).
-        val t = drawContext.transform
-        t.translate(w / 2f, h / 2f)
-        t.rotate(-rollDeg, androidx.compose.ui.geometry.Offset(w / 2f, h / 2f))
-        t.translate(-w / 2f, -h / 2f)
+        // Roulis (audit corrige) : UNE SEULE rotation, pivot = centre de l'écran.
+        // (l'ancien code faisait translate(+c) + rotate(pivot=c) + translate(-c) :
+        //  le pivot devenait (w,h) = coin bas-droit -> décalage de ~110 px à 5°.)
+        drawContext.transform.rotate(
+            -rollDeg,
+            androidx.compose.ui.geometry.Offset(w / 2f, h / 2f),
+        )
 
         val centerAz = angles.azimuthDeg
         // Le tangage du capteur est negatif quand on vise vers le haut.

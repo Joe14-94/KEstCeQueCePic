@@ -37,13 +37,14 @@ object GeoidHeight {
         val fj = (lonDeg - LONS.first()) / 4.0
         val i0 = fi.toInt().coerceIn(0, LATS.size - 2)
         val j0 = fj.toInt().coerceIn(0, LONS.size - 2)
-        val tx = (fi - i0).coerceIn(0.0, 1.0)
-        val ty = (fj - j0).coerceIn(0.0, 1.0)
+        val fLat = (fi - i0).coerceIn(0.0, 1.0) // fraction entre les LIGNES (lat)
+        val fLon = (fj - j0).coerceIn(0.0, 1.0) // fraction entre les COLONNES (lon)
         val n00 = N[i0][j0].toDouble()
-        val n10 = N[i0][j0 + 1].toDouble()
-        val n01 = N[i0 + 1][j0].toDouble()
+        val n10 = N[i0 + 1][j0].toDouble()     // ligne suivante (lat+)
+        val n01 = N[i0][j0 + 1].toDouble()     // colonne suivante (lon+)
         val n11 = N[i0 + 1][j0 + 1].toDouble()
-        return n00 * (1 - tx) * (1 - ty) + n10 * tx * (1 - ty) +
-            n01 * (1 - tx) * ty + n11 * tx * ty
+        // bilinéaire correcte : fLat pondère les lignes, fLon les colonnes
+        return n00 * (1 - fLat) * (1 - fLon) + n10 * fLat * (1 - fLon) +
+            n01 * (1 - fLat) * fLon + n11 * fLat * fLon
     }
 }

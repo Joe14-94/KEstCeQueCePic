@@ -61,7 +61,7 @@ fun PeakListScreen(
     val sights by vm.sights.collectAsStateWithLifecycle()
     val position by vm.position.collectAsStateWithLifecycle()
     val angles by vm.angles.collectAsStateWithLifecycle()
-    val declination by vm.declinationDeg.collectAsStateWithLifecycle()
+    val cameraAz by vm.cameraAzimuthDeg.collectAsStateWithLifecycle()
 
     var query by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<List<PeakSight>?>(null) }
@@ -129,8 +129,7 @@ fun PeakListScreen(
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
                     items(items, key = { it.peak.id }) { sight ->
-                        val cameraAzDeg =
-                            if (hasPosition) trueAzimuthDeg(angles.azimuthDeg, declination) else null
+                        val cameraAzDeg = if (hasPosition) cameraAz else null
                         PeakRow(
                             sight = sight,
                             hasPosition = hasPosition,

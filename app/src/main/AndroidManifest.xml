@@ -6,6 +6,8 @@
          réseau à l'application, traçage impossible par construction. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- COARSE demandée aussi (audit) : sinon « localisation approximative » = plus de GPS du tout -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <!-- L'app reste utilisable sans caméra ni GPS (liste + position manuelle). -->
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
@@ -14,6 +16,7 @@
     <application
         android:name=".MainApplication"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
