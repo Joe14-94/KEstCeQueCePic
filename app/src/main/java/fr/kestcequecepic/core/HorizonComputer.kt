@@ -28,12 +28,18 @@ object HorizonComputer {
     private const val D_MAX = 300_000.0
     private const val BEST_INIT = -0.15 // rad (~ -8.6°, sous l'horizon marin)
 
+    /** Hauteur de l'œil au-dessus du sol (m) — le point de vue reel. */
+    const val EYE_HEIGHT_M = 1.6
+
+    /** Lissage du profil final : moyenne glissante sur ±[SMOOTH_RADIUS] bacs. */
+    private const val SMOOTH_RADIUS = 2
+
     /**
-     * @param sampler (lat, lon) -> altitude terrain en mètres
+     * @param sampler (lat, lon) -> altitude terrain en mètres (double, interpolable)
      * @return angle d'horizon en radians pour AZ_COUNT azimuts (pas de 0,5°).
      */
     fun compute(
-        sampler: (Double, Double) -> Int,
+        sampler: (Double, Double) -> Double,
         obsLatDeg: Double,
         obsLonDeg: Double,
         obsAltM: Double,
@@ -60,7 +66,7 @@ object HorizonComputer {
                 val lon2 = obsLonDeg + Math.toDegrees(
                     atan2(sinAz * sinDelta * cosLat, cosDelta - sinLat * sinLat2),
                 )
-                val h = sampler(lat2, lon2).toDouble()
+                val h = sampler(lat2, lon2)
                 // Altitude 0 (niveau de la mer) est un terrain VALIDE : toujours
                 // calculer — l'horizon marin doit se dessiner correctement.
                 // Abaissement apparent dû à la courbure (avec réfraction)
@@ -70,6 +76,19 @@ object HorizonComputer {
                 d *= D_GROWTH
             }
             horizon[i] = best.toFloat()
+        }
+        // Lissage du profil : le relief reel est lisse a l'oeil ; le brut
+        // produisait des dents de scie visibles (retour terrain v0.4.x).
+        if (SMOOTH_RADIUS > 0) {
+            val smoothed = FloatArray(AZ_COUNT)
+            for (i in 0 until AZ_COUNT) {
+                var sum = 0f
+                for (k in -SMOOTH_RADIUS..SMOOTH_RADIUS) {
+                    sum += horizon[(i + k + AZ_COUNT) % AZ_COUNT]
+                }
+                smoothed[i] = sum / (2 * SMOOTH_RADIUS + 1)
+            }
+            return smoothed
         }
         return horizon
     }

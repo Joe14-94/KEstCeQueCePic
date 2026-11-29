@@ -57,6 +57,36 @@ class TerrainSource(private val context: Context) {
         return tile[row * TILE_PX + col].toInt() and 0xFFFF
     }
 
+    /**
+     * Altitude INTERPOLÉE bilinéairement dans le pixel du DEM — le voisin le
+     * plus proche produisait des pics artificiels et des crêtes en dents de
+     * scie (retour terrain : « la crête n'a aucun rapport avec la réalité »).
+     * Utilisée par le calcul d'horizon ; [elevationAt] reste pour le sol local.
+     */
+    fun elevationAtBilinear(latDeg: Double, lonDeg: Double): Double {
+        val swLat = floor(latDeg / TILE_DEG) * TILE_DEG
+        val swLon = floor(lonDeg / TILE_DEG) * TILE_DEG
+        val name = tileName(swLat.toInt(), swLon.toInt())
+        val tile = cache.get(name) ?: run {
+            val loaded = loadTile(name) ?: return 0.0
+            cache.put(name, loaded)
+            loaded
+        }
+        val fx = (lonDeg - swLon) / TILE_DEG * TILE_PX - 0.5
+        val fy = (swLat + TILE_DEG - latDeg) / TILE_DEG * TILE_PX - 0.5
+        val x0 = fx.toInt().coerceIn(0, TILE_PX - 2)
+        val y0 = fy.toInt().coerceIn(0, TILE_PX - 2)
+        val tx = (fx - x0).toFloat().coerceIn(0f, 1f)
+        val ty = (fy - y0).toFloat().coerceIn(0f, 1f)
+        fun px(r: Int, c: Int) = (tile[r * TILE_PX + c].toInt() and 0xFFFF).toDouble()
+        val h00 = px(y0, x0)
+        val h10 = px(y0, x0 + 1)
+        val h01 = px(y0 + 1, x0)
+        val h11 = px(y0 + 1, x0 + 1)
+        return h00 * (1 - tx) * (1 - ty) + h10 * tx * (1 - ty) +
+            h01 * (1 - tx) * ty + h11 * tx * ty
+    }
+
     private fun loadTile(name: String): ShortArray? = runCatching {
         val result = ShortArray(TILE_PX * TILE_PX)
         context.assets.open(name).use { raw ->

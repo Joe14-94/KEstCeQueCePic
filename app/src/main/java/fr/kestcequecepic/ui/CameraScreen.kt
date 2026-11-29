@@ -82,6 +82,7 @@ import fr.kestcequecepic.AppViewModel
 import fr.kestcequecepic.DataSource
 import fr.kestcequecepic.core.OrientationAngles
 import fr.kestcequecepic.core.Position
+import fr.kestcequecepic.core.VisibleFov
 import fr.kestcequecepic.core.wrap360
 import fr.kestcequecepic.core.SettingsKeys
 import fr.kestcequecepic.core.settingsStore
@@ -242,8 +243,9 @@ fun CameraScreen(
     // Zoom numerique (CameraX) + lampe torche.
     var cameraControl by remember { mutableStateOf<CameraControl?>(null) }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
-    var baseFovPortraitDeg by remember { mutableStateOf(62.0) }
-    var baseFovLandscapeDeg by remember { mutableStateOf(62.0) }
+    var sensorPhysW by remember { mutableStateOf(0f) }
+    var sensorPhysH by remember { mutableStateOf(0f) }
+    var sensorFocal by remember { mutableStateOf(0f) }
     var zoomRatio by remember { mutableStateOf(1f) }
     var torchOn by remember { mutableStateOf(false) }
 
@@ -258,15 +260,27 @@ fun CameraScreen(
         wrap360(angles.azimuthDeg - declination - settings.compassOffsetDeg)
     val correctedAngles = OrientationAngles(trueAzimuth, angles.pitchDeg, angles.rollDeg)
 
-    // FOV horizontal selon l'orientation : en portrait, la largeur ecran
-    // correspond a la hauteur du capteur ; en paysage, a sa largeur.
-    // Le FOV VERTICAL est l'AUTRE valeur — echelles separees (v0.4.4).
-    val baseHfovDeg = if (isLandscape) baseFovLandscapeDeg else baseFovPortraitDeg
-    val baseVfovDeg = if (isLandscape) baseFovPortraitDeg else baseFovLandscapeDeg
-    val effectiveHfovDeg =
-        2.0 * Math.toDegrees(atan(tan(Math.toRadians(baseHfovDeg) / 2.0) / zoomRatio))
-    val effectiveVfovDeg =
-        2.0 * Math.toDegrees(atan(tan(Math.toRadians(baseVfovDeg) / 2.0) / zoomRatio))
+    // FOV REELLEMENT visible a l'ecran : le PreviewView est en FILL_CENTER, il
+    // recadre l'image capteur — en portrait on ne voit que ~34% de la largeur
+    // de l'image (FOV horizontal visible ~19 deg, pas 62 !). Sans ce calcul,
+    // l'overlay est ~3x trop etire horizontalement par rapport a la camera.
+    val (effectiveHfovDeg, effectiveVfovDeg) = remember(
+        screenSize, isLandscape, sensorPhysW, sensorPhysH, sensorFocal, zoomRatio,
+    ) {
+        if (screenSize.width == 0 || screenSize.height == 0 || sensorFocal <= 0f) {
+            62.0 to 45.0
+        } else {
+            VisibleFov.compute(
+                screenW = screenSize.width.toFloat(),
+                screenH = screenSize.height.toFloat(),
+                portrait = !isLandscape,
+                physW = sensorPhysW,
+                physH = sensorPhysH,
+                focal = sensorFocal,
+                zoomRatio = zoomRatio,
+            )
+        }
+    }
     val overlayMetrics = remember(metrics, effectiveHfovDeg, effectiveVfovDeg) {
         metrics.copy(hFovDeg = effectiveHfovDeg, vFovDeg = effectiveVfovDeg)
     }
@@ -361,13 +375,13 @@ fun CameraScreen(
     ) {
         if (cameraGranted) {
             CameraPreview(
-                onReady = { control, fovPortrait, fovLandscape, capture ->
+                onReady = { control, physW, physH, focal, capture ->
                     cameraControl = control
-                    // Garde-fou : un capteur qui declarerait une taille nulle
-                    // produirait un FOV invalide -> px/degre infinis -> crash
-                    // du rendu. On borne physiquement.
-                    baseFovPortraitDeg = fovPortrait.coerceIn(15.0, 120.0)
-                    baseFovLandscapeDeg = fovLandscape.coerceIn(15.0, 120.0)
+                    // Dimensions physiques REELLES du capteur (mm, paysage) :
+                    // servent au calcul du FOV visible apres recadrage FILL_CENTER.
+                    sensorPhysW = physW
+                    sensorPhysH = physH
+                    sensorFocal = focal
                     imageCapture = capture
                 },
             )
@@ -488,7 +502,7 @@ private fun hasPermission(context: Context, permission: String): Boolean =
 @OptIn(ExperimentalCamera2Interop::class)
 @Composable
 private fun CameraPreview(
-    onReady: (CameraControl?, Double, Double, ImageCapture?) -> Unit,
+    onReady: (CameraControl?, Float, Float, Float, ImageCapture?) -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -526,36 +540,26 @@ private fun CameraPreview(
                         imageCapture,
                     )
 
-                    // FOV reel du capteur, par orientation : en portrait la
-                    // largeur ecran correspond a la hauteur du capteur, en
-                    // paysage a sa largeur.
-                    var fovPortraitDeg = 62.0
-                    var fovLandscapeDeg = 62.0
+                    // Dimensions physiques REELLES du capteur (mm, paysage) +
+                    // focale (mm) — servent au calcul du FOV visible (FILL_CENTER).
+                    var physW = 0f
+                    var physH = 0f
+                    var focal = 0f
                     runCatching {
                         val info = Camera2CameraInfo.from(camera.cameraInfo)
-                        val focal = info
-                            .getCameraCharacteristic(
-                                CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS,
-                            )
-                            ?.firstOrNull()
+                        val focals = info.getCameraCharacteristic(
+                            CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS,
+                        )
+                        focal = focals?.firstOrNull() ?: 0f
                         val sensor = info.getCameraCharacteristic(
                             CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE,
                         )
-                        if (focal != null && sensor != null && focal > 0f) {
-                            // Capteur monte en PAYSAGE : son grand axe (width)
-                            // est le long du telephone. En PORTRAIT, la largeur
-                            // de l'ecran voit le GRAND axe -> fov(width) est le
-                            // FOV horizontal portrait. (Inversion corrigee v0.4.6 :
-                            // l'ancien code donnait ~40 deg au lieu de ~62.)
-                            fovPortraitDeg = Math.toDegrees(
-                                (2.0 * atan(sensor.width / (2.0 * focal))).toDouble(),
-                            )
-                            fovLandscapeDeg = Math.toDegrees(
-                                (2.0 * atan(sensor.height / (2.0 * focal))).toDouble(),
-                            )
+                        if (sensor != null) {
+                            physW = sensor.width
+                            physH = sensor.height
                         }
                     }
-                    onReady(camera.cameraControl, fovPortraitDeg, fovLandscapeDeg, imageCapture)
+                    onReady(camera.cameraControl, physW, physH, focal, imageCapture)
                 }
             },
             ContextCompat.getMainExecutor(context),

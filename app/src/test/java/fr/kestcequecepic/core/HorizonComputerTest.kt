@@ -12,7 +12,7 @@ class HorizonComputerTest {
     fun `mer plate - l horizon marin est sous l horizontale`() {
         // Aucun terrain (tout a 0 m) : l'horizon ne peut pas monter au-dessus
         // de la tangente — il descend avec la courbure.
-        val h = HorizonComputer.compute({ _, _ -> 0 }, 45.0, 6.0, 1000.0)
+        val h = HorizonComputer.compute({ _, _ -> 0.0 }, 45.0, 6.0, 1000.0)
         assertTrue(h.all { it < 0f })
         // A 200 km avec obs a 1000 m : ~ -1,3 deg attendus.
         val drop = 200_000.0 * 200_000.0 / (2.0 * 6371000.0 * 7.0 / 6.0)
@@ -27,7 +27,7 @@ class HorizonComputerTest {
             { lat, lon ->
                 val dLat = (lat - 45.0) * 111320.0
                 val dLon = (lon - 6.0) * 111320.0 * Math.cos(Math.toRadians(45.0))
-                if (Math.abs(dLat - 10_000.0) < 700.0 && Math.abs(dLon) < 700.0) 1000 else 0
+                if (Math.abs(dLat - 10_000.0) < 700.0 && Math.abs(dLon) < 700.0) 1000.0 else 0.0
             },
             45.0, 6.0, 0.0,
         )

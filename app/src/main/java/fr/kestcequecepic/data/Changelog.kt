@@ -29,6 +29,20 @@ object Changelog {
 
     val versions: List<AppVersion> = listOf(
         AppVersion(
+            versionCode = 15,
+            versionName = "0.5.1",
+            date = "29 nov. 2026",
+            headline = "Alignement overlay/caméra corrigé + crête lissée",
+            improvements = listOf(
+                "CORRECTIF MAJEUR : le FOV réellement visible à l'écran est calculé " +
+                    "depuis les dimensions physiques du capteur et le recadrage FILL_CENTER " +
+                    "du preview — en portrait on ne voit que ~34 % de l'image (FOV ~19° " +
+                    "et non 62°) : les étiquettes étaient ~3x trop écartées de l'image caméra",
+                "Profil de crête : interpolation bilinéaire du modèle de terrain, " +
+                    "lissage (moyenne glissante 1°), hauteur de l'œil (1,6 m) prise en compte",
+            ),
+        ),
+        AppVersion(
             versionCode = 14,
             versionName = "0.5.0",
             date = "29 nov. 2026",

@@ -407,17 +407,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 // Blindage : aucun calcul terrain ne doit pouvoir tuer l'app.
                 runCatching {
-                // Ancrage intelligent : l'altitude déclarée (GPS ou saisie
-                // manuelle) prime quand elle est plausible ; sinon le sol du DEM
-                // (le pixel de ~460 m peut dépasser le vrai sol de 400+ m en pente).
-                val demGround = terrain.elevationAt(pos.latDeg, pos.lonDeg).toDouble()
-                val anchorAlt =
-                    if (pos.altM > demGround - 600.0) pos.altM else demGround
+                    // Ancrage intelligent : l'altitude déclarée (GPS ou saisie
+                    // manuelle) prime quand elle est plausible ; sinon le sol du DEM
+                    // (le pixel de ~460 m peut dépasser le vrai sol de 400+ m en pente).
+                    val demGround = terrain.elevationAt(pos.latDeg, pos.lonDeg).toDouble()
+                    val anchorAlt =
+                        if (pos.altM > demGround - 600.0) pos.altM else demGround
+                    // Interpolation bilinéaire du DEM + hauteur de l'œil (1,6 m) :
+                    // le point de vue réel est au-dessus du sol.
                     HorizonComputer.compute(
-                        sampler = { lat, lon -> terrain.elevationAt(lat, lon) },
+                        sampler = { lat, lon -> terrain.elevationAtBilinear(lat, lon) },
                         obsLatDeg = pos.latDeg,
                         obsLonDeg = pos.lonDeg,
-                        obsAltM = anchorAlt,
+                        obsAltM = anchorAlt + HorizonComputer.EYE_HEIGHT_M,
                     )
                 }.getOrNull()
             }
