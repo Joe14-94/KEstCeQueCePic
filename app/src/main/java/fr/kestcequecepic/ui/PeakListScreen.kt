@@ -149,18 +149,14 @@ private fun PeakRow(
     ) {
         val arrowDeg = cameraAzDeg?.let { wrap180(sight.azDeg - it) }
         if (arrowDeg != null) {
-            val tint = when (sight.kind) {
-                fr.kestcequecepic.data.MarkerKind.PEAK -> Color(0xFFFFC178)
-                fr.kestcequecepic.data.MarkerKind.FAVORITE -> Color(0xFF7FD4A8)
-                fr.kestcequecepic.data.MarkerKind.CUSTOM -> Color(0xFF6EC1FF)
-            }
+            val (stemArgb, dotArgb) = markerColors(sight)
             Icon(
                 Icons.Filled.ArrowUpward,
                 contentDescription = null,
                 modifier = Modifier
                     .size(20.dp)
                     .rotate(arrowDeg.toFloat()),
-                tint = tint,
+                tint = Color(dotArgb),
             )
         } else {
             Spacer(Modifier.size(20.dp))

@@ -296,16 +296,12 @@ fun PeakOverlay(
         // --- Sommets (positions partagees avec le test de tap) ---
         val items = layoutPeaks(w, h, centerAz, centerEl, sights, textMeasurer, m)
         for (item in items) {
-            val (stemColor, dotColor) = when (item.sight.kind) {
-                MarkerKind.PEAK ->
-                    if (item.sight.occluded) {
-                        Color(0xFF8A9A97).copy(alpha = 0.45f) to Color(0xFF8A9A97)
-                    } else {
-                        Color.White.copy(alpha = 0.9f) to Color(0xFFFFC178)
-                    }
-                MarkerKind.FAVORITE -> Color(0xFF7FD4A8).copy(alpha = 0.95f) to Color(0xFF7FD4A8)
-                MarkerKind.CUSTOM -> Color(0xFF6EC1FF).copy(alpha = 0.95f) to Color(0xFF6EC1FF)
-            }
+            // Profondeur visuelle : 1er plan / 2nd plan / arriere-plan
+            // (couleurs), sommets masques (gris estompes).
+            val (stemArgb, dotArgb) = markerColors(item.sight)
+            val stemColor = Color(stemArgb)
+            val dotColor = Color(dotArgb)
+            val textAlpha = labelAlpha(item.sight)
             drawLine(
                 color = stemColor,
                 start = Offset(item.px, item.py - m.stemStartGapPx),
@@ -313,10 +309,15 @@ fun PeakOverlay(
                 strokeWidth = 1.5.dp.toPx(),
             )
             drawCircle(color = dotColor, radius = m.dotRadiusPx, center = item.marker)
-            drawText(item.nameLayout, topLeft = item.topLeft)
+            drawText(
+                item.nameLayout,
+                topLeft = item.topLeft,
+                color = Color.White.copy(alpha = textAlpha),
+            )
             drawText(
                 item.subLayout,
                 topLeft = Offset(item.topLeft.x, item.topLeft.y + item.nameLayout.size.height),
+                color = Color(0xFFB9C7C4).copy(alpha = textAlpha),
             )
         }
 

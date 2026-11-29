@@ -256,22 +256,15 @@ object OverlayBitmapRenderer {
             if (occupied.any { box.intersects(it.left, it.top, it.right, it.bottom) }) continue
             occupied.add(box)
 
-            val (stemColor, dotColor) = when (sight.kind) {
-                MarkerKind.PEAK ->
-                    if (sight.occluded) {
-                        0x738A9A97.toInt() to 0xFF8A9A97.toInt()
-                    } else {
-                        0xE6FFFFFF.toInt() to 0xFFFFC178.toInt()
-                    }
-                MarkerKind.FAVORITE -> 0xF27FD4A8.toInt() to 0xFF7FD4A8.toInt()
-                MarkerKind.CUSTOM -> 0xF26EC1FF.toInt() to 0xFF6EC1FF.toInt()
-            }
-            linePaint.color = stemColor
+            val (stemArgb, dotArgb) = markerColors(sight)
+            linePaint.color = stemArgb.toInt()
             linePaint.strokeWidth = w / 600f
             canvas.drawLine(px, py - m.stemStartGapPx, px, stemTop, linePaint)
-            val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dotColor }
+            val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dotArgb.toInt() }
             canvas.drawCircle(px, py, m.dotRadiusPx * 1.4f, dotPaint)
 
+            namePaint.alpha = (labelAlpha(sight) * 255).toInt()
+            subPaint.alpha = (labelAlpha(sight) * 255).toInt()
             canvas.drawText(sight.displayName, topLeftX, topLeftY + namePaint.fontSpacing * 0.9f, namePaint)
             canvas.drawText(
                 sub,
@@ -279,6 +272,8 @@ object OverlayBitmapRenderer {
                 topLeftY + namePaint.fontSpacing + subPaint.fontSpacing * 0.9f,
                 subPaint,
             )
+            namePaint.alpha = 255
+            subPaint.alpha = 255
         }
 
         // --- Attribution ODbL (obligatoire pour les donnees OpenStreetMap) ---

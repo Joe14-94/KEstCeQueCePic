@@ -323,6 +323,8 @@ fun CameraScreen(
             dataSource = dataSource,
             hasOrientationSensor = vm.hasOrientationSensor,
             hasAbsoluteNorth = vm.hasAbsoluteNorth,
+            cameraAzDeg = if (position != null) trueAzimuth else null,
+            isLandscape = isLandscape,
             onManualPosition = onManualPosition,
             onAbout = onAbout,
             onPeakList = onPeakList,
@@ -489,7 +491,7 @@ private fun CameraPreview(
     }
 }
 
-/** Bandeau d'etat en haut de l'ecran : position, altitude, etats, actions. */
+/** Bandeau d'etat en haut de l'ecran : position, altitude, cap, actions. */
 @Composable
 private fun StatusOverlay(
     position: Position?,
@@ -499,6 +501,8 @@ private fun StatusOverlay(
     dataSource: DataSource,
     hasOrientationSensor: Boolean,
     hasAbsoluteNorth: Boolean,
+    cameraAzDeg: Double?,
+    isLandscape: Boolean,
     onManualPosition: () -> Unit,
     onAbout: () -> Unit,
     onPeakList: () -> Unit,
@@ -511,42 +515,64 @@ private fun StatusOverlay(
             .padding(top = 6.dp, start = 10.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Surface(
-            color = Color(0xCC0F1B20),
-            contentColor = Color(0xFFE2EDE9),
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.weight(1f),
-        ) {
-            Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                Text(
-                    "KEstCeQueCePic",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Color(0xFF7FD4A8),
-                )
+        if (isLandscape) {
+            // PAYSAGE : pilule compacte sur UNE ligne — les noms de sommets
+            // passent derrière et restent lisibles.
+            Surface(
+                color = Color(0xCC0F1B20),
+                contentColor = Color(0xFFE2EDE9),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.weight(1f),
+            ) {
                 Text(
                     text = statusText(
                         position, locationGranted, gpsEnabled,
-                        hasOrientationSensor, hasAbsoluteNorth,
+                        hasOrientationSensor, hasAbsoluteNorth, cameraAzDeg,
                     ),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 )
-                val notices = buildList {
-                    if (dataSource == DataSource.PREPARING_EUROPE) {
-                        add("préparation des sommets d'Europe…")
-                    }
-                    if (compassDisturbed) {
-                        add("boussole perturbée")
-                    }
-                    if (position != null && hasOrientationSensor && !hasAbsoluteNorth) {
-                        add("nord non magnétique — calibrez manuellement")
-                    }
-                }
-                if (notices.isNotEmpty()) {
+            }
+        } else {
+            // PORTRAIT : bloc complet (titre, position, avis).
+            Surface(
+                color = Color(0xCC0F1B20),
+                contentColor = Color(0xFFE2EDE9),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                     Text(
-                        notices.joinToString(" · "),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFFFC178),
+                        "KEstCeQueCePic",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color(0xFF7FD4A8),
                     )
+                    Text(
+                        text = statusText(
+                            position, locationGranted, gpsEnabled,
+                            hasOrientationSensor, hasAbsoluteNorth, cameraAzDeg,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    val notices = buildList {
+                        if (dataSource == DataSource.PREPARING_EUROPE) {
+                            add("préparation des sommets d'Europe…")
+                        }
+                        if (compassDisturbed) {
+                            add("boussole perturbée")
+                        }
+                        if (position != null && hasOrientationSensor && !hasAbsoluteNorth) {
+                            add("nord non magnétique — calibrez manuellement")
+                        }
+                    }
+                    if (notices.isNotEmpty()) {
+                        Text(
+                            notices.joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFFFC178),
+                        )
+                    }
                 }
             }
         }
@@ -595,6 +621,7 @@ private fun statusText(
     gpsEnabled: Boolean,
     hasOrientationSensor: Boolean,
     hasAbsoluteNorth: Boolean,
+    cameraAzDeg: Double?,
 ): String = when {
     position == null && !locationGranted ->
         "Sans localisation — définissez une position manuelle (icône crayon)"
@@ -612,6 +639,7 @@ private fun statusText(
             } else {
                 ""
             }
-        "$source · ${fmtCoord(position.latDeg, "N", "S")} · ${fmtCoord(position.lonDeg, "E", "O")}$alt"
+        val heading = cameraAzDeg?.let { " · cap ${"%.0f".format(it)}°" } ?: ""
+        "$source · ${fmtCoord(position.latDeg, "N", "S")} · ${fmtCoord(position.lonDeg, "E", "O")}$alt$heading"
     }
 }

@@ -85,8 +85,11 @@ class DeviceOrientation(context: Context) {
         private val orientation = FloatArray(3)
 
         override fun onSensorChanged(event: SensorEvent) {
-            // Throttle ~30 Hz : la majorite des rafraichissements ne sont pas visibles.
-            val now = event.timestamp
+            // Throttle ~30 Hz. NB : event.timestamp est BUGGÉ sur certains
+            // appareils (microsecondes présentées comme nanosecondes) et
+            // rejetait alors TOUS les evenements (boussole figée). On utilise
+            // l'horloge systeme, fiable partout.
+            val now = System.nanoTime()
             if (now - lastAcceptNs < MIN_EVENT_INTERVAL_NS) return
             lastAcceptNs = now
 

@@ -29,6 +29,22 @@ object Changelog {
 
     val versions: List<AppVersion> = listOf(
         AppVersion(
+            versionCode = 8,
+            versionName = "0.4.0",
+            date = "29 nov. 2026",
+            headline = "Plans de profondeur par couleur, boussole et paysage corrigés",
+            improvements = listOf(
+                "Classification visuelle par couleur : 1er plan (≤5 km, ambre vif), " +
+                    "2nd plan (5-20 km, ambre pâle), arrière-plan (>20 km, estompé) — " +
+                    "dans la vue, les photos et la liste",
+                "Correction boussole figée : l'horodatage capteur est bogué sur " +
+                    "certains appareils et rejetait tous les événements",
+                "Barre d'état compacte en paysage (une ligne) — ne masque plus les sommets",
+                "Cap en degrés affiché en permanence (« cap 237° ») : le nord vrai " +
+                    "défile sous vos yeux, vérifiable à l'œil",
+            ),
+        ),
+        AppVersion(
             versionCode = 7,
             versionName = "0.3.3",
             date = "29 nov. 2026",
