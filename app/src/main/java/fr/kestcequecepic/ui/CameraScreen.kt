@@ -480,11 +480,16 @@ private fun CameraPreview(
                             CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE,
                         )
                         if (focal != null && sensor != null && focal > 0f) {
+                            // Capteur monte en PAYSAGE : son grand axe (width)
+                            // est le long du telephone. En PORTRAIT, la largeur
+                            // de l'ecran voit le GRAND axe -> fov(width) est le
+                            // FOV horizontal portrait. (Inversion corrigee v0.4.6 :
+                            // l'ancien code donnait ~40 deg au lieu de ~62.)
                             fovPortraitDeg = Math.toDegrees(
-                                (2.0 * atan(sensor.height / (2.0 * focal))).toDouble(),
+                                (2.0 * atan(sensor.width / (2.0 * focal))).toDouble(),
                             )
                             fovLandscapeDeg = Math.toDegrees(
-                                (2.0 * atan(sensor.width / (2.0 * focal))).toDouble(),
+                                (2.0 * atan(sensor.height / (2.0 * focal))).toDouble(),
                             )
                         }
                     }

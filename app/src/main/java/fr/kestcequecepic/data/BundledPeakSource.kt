@@ -85,11 +85,23 @@ class BundledPeakSource private constructor(
             .replace("%", "\\%")
             .replace("_", "\\_")
         if (escaped.isEmpty()) return emptyList()
+        // DEUX requetes separees (chacune utilise SON index B-tree) puis merge :
+        // un OR sur deux colonnes LIKE forçait un SCAN complet des 297k lignes
+        // a chaque frappe (mesuré : SCAN peaks + temp b-tree, 35 ms+ par recherche).
+        val pattern = escaped + "%"
+        val byLocal = rawQueryIndexed("name_norm", pattern, limit)
+        val byFr = rawQueryIndexed("name_fr_norm", pattern, limit)
+        return (byLocal + byFr)
+            .distinctBy { it.id }
+            .sortedWith(compareBy({ it.name.length }, { it.name }))
+            .take(limit)
+    }
+
+    private fun rawQueryIndexed(column: String, pattern: String, limit: Int): List<Peak> {
         val cursor = db.rawQuery(
             "SELECT id, name, name_fr, lat, lon, ele FROM peaks " +
-                "WHERE name_norm LIKE ? ESCAPE '\\' OR name_fr_norm LIKE ? ESCAPE '\\' " +
-                "ORDER BY LENGTH(name_norm), name_norm LIMIT ?",
-            arrayOf(escaped + "%", escaped + "%", limit.toString()),
+                "WHERE $column LIKE ? ESCAPE '\\' LIMIT ?",
+            arrayOf(pattern, limit.toString()),
         )
         val result = ArrayList<Peak>(limit)
         cursor.use {

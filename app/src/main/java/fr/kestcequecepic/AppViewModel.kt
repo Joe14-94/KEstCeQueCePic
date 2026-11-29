@@ -444,7 +444,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (distKm < 2.0) return Visibility.VISIBLE
             if (horizon == null) return Visibility.VISIBLE
             val horizonDeg =
-                Math.toDegrees(HorizonComputer.angleAt(horizon, azDeg).toDouble())
+                Math.toDegrees(HorizonComputer.angleAtInterp(horizon, azDeg).toDouble())
             return when {
                 elDeg < horizonDeg - 1.5 -> Visibility.HIDDEN // fortement masqué
                 elDeg < horizonDeg - 0.12 -> Visibility.DIMMED // légèrement masqué
