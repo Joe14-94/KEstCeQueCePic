@@ -47,6 +47,7 @@ data class PeakLayout(
 /** Constantes de mise en page (px), partagees entre dessin, test de tap et rendu photo. */
 data class OverlayMetrics(
     val hFovDeg: Double,
+    val vFovDeg: Double,
     val stemLenPx: Float,
     val stemStartGapPx: Float,
     val dotRadiusPx: Float,
@@ -66,6 +67,7 @@ fun rememberOverlayMetrics(): OverlayMetrics {
         with(density) {
             OverlayMetrics(
                 hFovDeg = 62.0, // remplace par le FOV reel de la camera des qu'elle est prete
+                vFovDeg = 45.0, // idem, axe VERTICAL — ne pas confondre avec l'horizontal !
                 stemLenPx = 20.dp.toPx(),
                 stemStartGapPx = 4.dp.toPx(),
                 dotRadiusPx = 2.5.dp.toPx(),
@@ -101,6 +103,10 @@ private fun measureCached(measurer: TextMeasurer, text: String, style: TextStyle
  * Positionne les sommets visibles, DANS L'ORDRE D'IMPORTANCE donne par
  * l'appelant (altitude d'abord) : les sommets majeurs gagnent la place,
  * l'anti-chevauchement saute les suivants.
+ *
+ * Echelles SEPIPEES : azimuth en px/deg horizontal, elevation en px/deg
+ * VERTICAL (vFOV ~40-45 deg en portrait) — un seul et meme px/deg pour les
+ * deux axes ecrasait les elevations d'un facteur ~3,2 (retour terrain v0.4.3).
  */
 fun layoutPeaks(
     w: Float,
@@ -112,15 +118,16 @@ fun layoutPeaks(
     m: OverlayMetrics,
 ): List<PeakLayout> {
     if (w <= 0f || h <= 0f) return emptyList()
-    val pxPerDeg = (w / m.hFovDeg).toFloat()
+    val pxPerDegX = (w / m.hFovDeg).toFloat()
+    val pxPerDegY = (h / m.vFovDeg).toFloat()
     val occupied = ArrayList<Rect>(sights.size)
     val out = ArrayList<PeakLayout>(sights.size)
 
     for (sight in sights) {
         val dx = wrap180(sight.azDeg - centerAz)
         if (abs(dx) > m.hFovDeg / 2.0 + 6.0) continue
-        val px = w / 2f + dx.toFloat() * pxPerDeg
-        val py = h / 2f - (sight.elDeg - centerEl).toFloat() * pxPerDeg
+        val px = w / 2f + dx.toFloat() * pxPerDegX
+        val py = h / 2f - (sight.elDeg - centerEl).toFloat() * pxPerDegY
         if (py !in -60f..(h + 60f)) continue
 
         val nameLayout = measureCached(measurer, sight.displayName, m.nameStyle)
@@ -212,10 +219,11 @@ fun PeakOverlay(
         // Le tangage du capteur est negatif quand on vise vers le haut.
         val centerEl = -angles.pitchDeg
         val m = metrics
-        val pxPerDeg = (w / m.hFovDeg).toFloat()
+        val pxPerDegX = (w / m.hFovDeg).toFloat()
+        val pxPerDegY = (h / m.vFovDeg).toFloat()
 
         // --- Ligne d'horizon (elevation 0 deg) ---
-        val horizonY = h / 2f - (0.0 - centerEl).toFloat() * pxPerDeg
+        val horizonY = h / 2f - (0.0 - centerEl).toFloat() * pxPerDegY
         if (horizonY in -80f..(h + 80f)) {
             drawLine(
                 color = Color.White.copy(alpha = 0.22f),
@@ -228,7 +236,7 @@ fun PeakOverlay(
         // --- Ruban de boussole : graduations tous les 15 deg ---
         var az = ceil((centerAz - m.hFovDeg / 2.0) / 15.0) * 15.0
         while (az <= centerAz + m.hFovDeg / 2.0) {
-            val x = w / 2f + wrap180(az - centerAz).toFloat() * pxPerDeg
+            val x = w / 2f + wrap180(az - centerAz).toFloat() * pxPerDegX
             val major = (((az % 90.0) + 360.0) % 360.0) == 0.0
             val tickH = (if (major) 14.dp else 7.dp).toPx()
             drawLine(
@@ -274,9 +282,9 @@ fun PeakOverlay(
             var x = 0f
             val step = 6f
             while (x <= w) {
-                val azHere = centerAz + ((x - w / 2f) / pxPerDeg.toDouble())
+                val azHere = centerAz + ((x - w / 2f) / pxPerDegX.toDouble())
                 val elDeg = Math.toDegrees(HorizonComputer.angleAtInterp(hz, azHere).toDouble())
-                val y = h / 2f - (elDeg - centerEl).toFloat() * pxPerDeg
+                val y = h / 2f - (elDeg - centerEl).toFloat() * pxPerDegY
                 // Skia plante sur toute coordonnée non finie — garde-fou.
                 if (!y.isFinite() || !x.isFinite()) break
                 if (!started) {
@@ -299,9 +307,9 @@ fun PeakOverlay(
                 var sx = 0f
                 var sStarted = false
                 while (sx <= w) {
-                    val azHere = centerAz + ((sx - w / 2f) / pxPerDeg.toDouble())
+                    val azHere = centerAz + ((sx - w / 2f) / pxPerDegX.toDouble())
                     val elDeg = Math.toDegrees(HorizonComputer.angleAtInterp(hz, azHere).toDouble())
-                    val y = h / 2f - (elDeg - centerEl).toFloat() * pxPerDeg
+                    val y = h / 2f - (elDeg - centerEl).toFloat() * pxPerDegY
                     if (y.isFinite()) {
                         if (!sStarted) {
                             stroke.moveTo(sx, y)

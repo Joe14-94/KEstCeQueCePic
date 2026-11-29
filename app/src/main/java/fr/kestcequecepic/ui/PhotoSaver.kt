@@ -1,4 +1,4 @@
-package fr.kestcequecepic.ui
+﻿package fr.kestcequecepic.ui
 
 import android.content.ContentValues
 import android.content.Context
@@ -28,13 +28,13 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * « Photographier la vue » : grave la superposition AR (boussole, horizon,
- * étiquettes) sur la photo capturée par la caméra, puis enregistre dans la
- * galerie. 100 % local, aucune autorisation supplémentaire.
+ * Â« Photographier la vue Â» : grave la superposition AR (boussole, horizon,
+ * Ã©tiquettes) sur la photo capturÃ©e par la camÃ©ra, puis enregistre dans la
+ * galerie. 100 % local, aucune autorisation supplÃ©mentaire.
  *
- * Alignement : la photo (4:3) est recadrée au centre selon l'aspect de
- * l'écran, exactement comme le fait l'aperçu (FILL_CENTER) — la superposition
- * calquée reste donc juste, zoom compris.
+ * Alignement : la photo (4:3) est recadrÃ©e au centre selon l'aspect de
+ * l'Ã©cran, exactement comme le fait l'aperÃ§u (FILL_CENTER) â€” la superposition
+ * calquÃ©e reste donc juste, zoom compris.
  */
 object PhotoSaver {
 
@@ -42,7 +42,7 @@ object PhotoSaver {
     private const val MAX_OUTPUT_DIM_PX = 4096
 
     /**
-     * @return message descriptif du résultat (chemin ou erreur).
+     * @return message descriptif du rÃ©sultat (chemin ou erreur).
      */
     fun saveWithOverlay(
         context: Context,
@@ -76,7 +76,7 @@ object PhotoSaver {
             )
         }
 
-        // 2. Recadrage central à l'aspect de l'écran (mimique du FILL_CENTER de l'aperçu).
+        // 2. Recadrage central Ã  l'aspect de l'Ã©cran (mimique du FILL_CENTER de l'aperÃ§u).
         val targetAspect = screenW / screenH
         val photoAspect = bitmap.width.toFloat() / bitmap.height.toFloat()
         val crop = if (photoAspect > targetAspect) {
@@ -89,7 +89,7 @@ object PhotoSaver {
             Bitmap.createBitmap(bitmap, 0, top, bitmap.width, cropH)
         }
 
-        // 3. Composition : photo + superposition (échelle = cropW / screenW).
+        // 3. Composition : photo + superposition (Ã©chelle = cropW / screenW).
         val out = Bitmap.createBitmap(crop.width, crop.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawBitmap(crop, 0f, 0f, null)
@@ -103,6 +103,7 @@ object PhotoSaver {
             centerAz = angles.azimuthDeg,
             centerEl = -angles.pitchDeg,
             hFovDeg = hFovDeg,
+            vFovDeg = metrics.vFovDeg,
             sights = sights,
             metrics = metrics,
             horizonAngles = horizonAngles,
@@ -125,28 +126,28 @@ object PhotoSaver {
                 }
                 val resolver = context.contentResolver
                 val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                    ?: return "Échec : galerie indisponible"
+                    ?: return "Ã‰chec : galerie indisponible"
                 resolver.openOutputStream(uri)?.use { out.compress(Bitmap.CompressFormat.JPEG, 92, it) }
                 values.clear()
                 values.put(MediaStore.Images.Media.IS_PENDING, 0)
                 resolver.update(uri, values, null, null)
-                "Photo enregistrée dans Pictures/KEstCeQueCePic"
+                "Photo enregistrÃ©e dans Pictures/KEstCeQueCePic"
             } else {
                 val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "KEstCeQueCePic")
                 dir.mkdirs()
                 val file = File(dir, name)
                 file.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 92, it) }
-                "Photo enregistrée : ${file.absolutePath}"
+                "Photo enregistrÃ©e : ${file.absolutePath}"
             }
         } catch (e: Exception) {
-            "Échec de l'enregistrement : ${e.message}"
+            "Ã‰chec de l'enregistrement : ${e.message}"
         }
     }
 }
 
 /**
  * Rendu de la superposition sur un android.graphics.Canvas (photos).
- * Miroir de PeakOverlay, indépendant de Compose, réutilise subText().
+ * Miroir de PeakOverlay, indÃ©pendant de Compose, rÃ©utilise subText().
  */
 object OverlayBitmapRenderer {
 
@@ -157,13 +158,15 @@ object OverlayBitmapRenderer {
         centerAz: Double,
         centerEl: Double,
         hFovDeg: Double,
+        vFovDeg: Double,
         sights: List<PeakSight>,
         metrics: OverlayMetrics,
         horizonAngles: FloatArray? = null,
     ) {
         if (w <= 0f || h <= 0f) return
         val m = metrics
-        val pxPerDeg = (w / hFovDeg).toFloat()
+        val pxPerDegX = (w / hFovDeg).toFloat()
+        val pxPerDegY = (h / vFovDeg).toFloat()
 
         val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -181,7 +184,7 @@ object OverlayBitmapRenderer {
         }
 
         // --- Horizon ---
-        val horizonY = h / 2f - (0.0 - centerEl).toFloat() * pxPerDeg
+        val horizonY = h / 2f - (0.0 - centerEl).toFloat() * pxPerDegY
         if (horizonY in -80f..(h + 80f)) {
             linePaint.color = 0x38FFFFFF
             linePaint.strokeWidth = w / 900f
@@ -193,7 +196,7 @@ object OverlayBitmapRenderer {
         textPaint.textSize = m.compassFontSizePx
         textPaint.color = 0xFFFFC178.toInt()
         while (az <= centerAz + hFovDeg / 2.0) {
-            val x = w / 2f + wrap180(az - centerAz).toFloat() * pxPerDeg
+            val x = w / 2f + wrap180(az - centerAz).toFloat() * pxPerDegX
             val major = (((az % 90.0) + 360.0) % 360.0) == 0.0
             val tickH = if (major) h * 0.018f else h * 0.009f
             linePaint.color = if (major) 0xCCFFFFFF.toInt() else 0x59FFFFFF
@@ -214,16 +217,16 @@ object OverlayBitmapRenderer {
             az += 15.0
         }
 
-        // --- Silhouette du terrain (M2) — angles RADIANS -> degres ---
+        // --- Silhouette du terrain (M2) â€” angles RADIANS -> degres ---
         if (horizonAngles != null) {
             val path = android.graphics.Path()
             var started = false
             var x = 0f
             val step = 6f
             while (x <= w) {
-                val azHere = centerAz + ((x - w / 2f) / pxPerDeg.toDouble())
+                val azHere = centerAz + ((x - w / 2f) / pxPerDegX.toDouble())
                 val elDeg = Math.toDegrees(HorizonComputer.angleAtInterp(horizonAngles, azHere).toDouble())
-                val y = h / 2f - (elDeg - centerEl).toFloat() * pxPerDeg
+                val y = h / 2f - (elDeg - centerEl).toFloat() * pxPerDegY
                 if (y.isFinite()) {
                     if (started) path.lineTo(x, y) else { path.moveTo(x, y); started = true }
                 }
@@ -239,9 +242,9 @@ object OverlayBitmapRenderer {
                 var sx = 0f
                 var sStarted = false
                 while (sx <= w) {
-                    val azHere = centerAz + ((sx - w / 2f) / pxPerDeg.toDouble())
+                    val azHere = centerAz + ((sx - w / 2f) / pxPerDegX.toDouble())
                     val elDeg = Math.toDegrees(HorizonComputer.angleAtInterp(horizonAngles, azHere).toDouble())
-                    val y = h / 2f - (elDeg - centerEl).toFloat() * pxPerDeg
+                    val y = h / 2f - (elDeg - centerEl).toFloat() * pxPerDegY
                     if (y.isFinite()) {
                         if (sStarted) strokePath.lineTo(sx, y) else { strokePath.moveTo(sx, y); sStarted = true }
                     }
@@ -261,8 +264,8 @@ object OverlayBitmapRenderer {
         for (sight in sights) {
             val dx = wrap180(sight.azDeg - centerAz)
             if (abs(dx) > hFovDeg / 2.0 + 6.0) continue
-            val px = w / 2f + dx.toFloat() * pxPerDeg
-            val py = h / 2f - (sight.elDeg - centerEl).toFloat() * pxPerDeg
+            val px = w / 2f + dx.toFloat() * pxPerDegX
+            val py = h / 2f - (sight.elDeg - centerEl).toFloat() * pxPerDegY
             if (py !in -60f..(h + 60f)) continue
 
             val sub = subText(sight)
@@ -302,7 +305,7 @@ object OverlayBitmapRenderer {
             color = 0xB3FFFFFF.toInt()
             textSize = m.subFontSizePx * 0.95f
         }
-        val footer = "KEstCeQueCePic · © contributeurs OpenStreetMap (ODbL)"
+        val footer = "KEstCeQueCePic Â· Â© contributeurs OpenStreetMap (ODbL)"
         val footerW = footerPaint.measureText(footer)
         val pad = m.subFontSizePx * 0.6f
         val bgPaint = Paint().apply { color = 0x66000000 }

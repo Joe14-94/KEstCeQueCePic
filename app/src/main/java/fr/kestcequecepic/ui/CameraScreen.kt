@@ -200,11 +200,15 @@ fun CameraScreen(
 
     // FOV horizontal selon l'orientation : en portrait, la largeur ecran
     // correspond a la hauteur du capteur ; en paysage, a sa largeur.
+    // Le FOV VERTICAL est l'AUTRE valeur — echelles separees (v0.4.4).
     val baseHfovDeg = if (isLandscape) baseFovLandscapeDeg else baseFovPortraitDeg
+    val baseVfovDeg = if (isLandscape) baseFovPortraitDeg else baseFovLandscapeDeg
     val effectiveHfovDeg =
         2.0 * Math.toDegrees(atan(tan(Math.toRadians(baseHfovDeg) / 2.0) / zoomRatio))
-    val overlayMetrics = remember(metrics, effectiveHfovDeg) {
-        metrics.copy(hFovDeg = effectiveHfovDeg)
+    val effectiveVfovDeg =
+        2.0 * Math.toDegrees(atan(tan(Math.toRadians(baseVfovDeg) / 2.0) / zoomRatio))
+    val overlayMetrics = remember(metrics, effectiveHfovDeg, effectiveVfovDeg) {
+        metrics.copy(hFovDeg = effectiveHfovDeg, vFovDeg = effectiveVfovDeg)
     }
 
     // Fiche « vivante » : si le sommet selectionne est encore visible,

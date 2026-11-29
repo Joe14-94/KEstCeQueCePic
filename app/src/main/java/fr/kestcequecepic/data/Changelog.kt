@@ -29,6 +29,25 @@ object Changelog {
 
     val versions: List<AppVersion> = listOf(
         AppVersion(
+            versionCode = 12,
+            versionName = "0.4.4",
+            date = "29 nov. 2026",
+            headline = "Crête du relief enfin réaliste",
+            improvements = listOf(
+                "CORRECTIF MAJEUR : le profil d'horizon partait de l'altitude déclarée, " +
+                    "parfois 400+ m SOUS le pixel du modèle de terrain (~460 m/pixel) — " +
+                    "d'où une muraille fantôme de +49° dans toutes les directions. " +
+                    "L'observateur est désormais ancré au sol du modèle : profil validé " +
+                    "par réplication indépendante (+2° à +35° selon les directions à Pralognan)",
+                "CORRECTIF : échelle verticale séparée de l'échelle horizontale — " +
+                    "les élévations étaient écrasées d'un facteur ~3,2 (FOV vertical ~40-45° " +
+                    "traité comme l'horizontal 62°) : les hauts sommets s'affichaient au ras " +
+                    "de l'horizon",
+                "Les sommets masqués restent affichés grisés (l'occlusion à ~460 m/pixel " +
+                    "reste approximative près du relief)",
+            ),
+        ),
+        AppVersion(
             versionCode = 11,
             versionName = "0.4.3",
             date = "29 nov. 2026",

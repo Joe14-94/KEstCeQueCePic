@@ -400,11 +400,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 // Blindage : aucun calcul terrain ne doit pouvoir tuer l'app.
                 runCatching {
+                    // ANCRAGE AU SOL DEM : a ~460 m/pixel, l'altitude utilisateur
+                    // peut etre SOUS le pixel DEM (Pralognan : village 1420 m,
+                    // pixel 1885 m). Partir sous le sol du DEM produisait un mur
+                    // fantome de +49 deg dans toutes les directions (retour
+                    // terrain v0.4.3) : on part du sol que le DEM connait.
+                    val demGround = terrain.elevationAt(pos.latDeg, pos.lonDeg).toDouble()
+                    val anchorAlt = if (demGround > 0.0) demGround else pos.altM
                     HorizonComputer.compute(
                         sampler = { lat, lon -> terrain.elevationAt(lat, lon) },
                         obsLatDeg = pos.latDeg,
                         obsLonDeg = pos.lonDeg,
-                        obsAltM = pos.altM,
+                        obsAltM = anchorAlt,
                     )
                 }.getOrNull()
             }
