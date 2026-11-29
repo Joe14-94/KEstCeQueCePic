@@ -29,6 +29,17 @@ object Changelog {
 
     val versions: List<AppVersion> = listOf(
         AppVersion(
+            versionCode = 5,
+            versionName = "0.3.1",
+            date = "29 nov. 2026",
+            headline = "Le paysage suit l'orientation physique du téléphone",
+            improvements = listOf(
+                "Correction du premier retour terrain : l'écran suit désormais le capteur " +
+                    "d'orientation même quand la rotation automatique du système est " +
+                    "verrouillée — indispensable pour qu'une vue AR reste juste",
+            ),
+        ),
+        AppVersion(
             versionCode = 4,
             versionName = "0.3.0",
             date = "27 nov. 2026",
