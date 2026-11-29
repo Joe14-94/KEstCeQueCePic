@@ -23,12 +23,9 @@ data class OrientationAngles(
  * Orientation du dispositif via le capteur de vecteur de rotation
  * (fusion magnetometre + accelerometre + gyroscope). Totalement local.
  *
- * Repli : si le vecteur de rotation complet est absent (tablettes sans
- * magnetometre), on utilise le vecteur de rotation "jeu" (gyro+accel,
- * sans nord absolu) — l'utilisateur est prevenu par l'interface.
- *
- * Emissions limitees a ~30 Hz (la recomposition a 50 Hz coutait plus
- * cher qu'elle ne valait).
+ * Mode economie (C5) : quand la batterie passe sous le seuil, on
+ * re-enregistre le capteur a SENSOR_DELAY_NORMAL (5x moins frequent) —
+ * la boussole reste utilisable, juste moins fluide.
  */
 class DeviceOrientation(context: Context) {
 
@@ -49,49 +46,15 @@ class DeviceOrientation(context: Context) {
     private val _angles = MutableStateFlow(OrientationAngles(0.0, 0.0, 0.0))
     val angles: StateFlow<OrientationAngles> = _angles.asStateFlow()
 
-    /** Intensite du champ magnetique ambiant (µT), echantillonne ~1 Hz. */
+    /** Intensite du champ magnetique ambiant (µT), echantillonne ~0,5 Hz. */
     private val _magFieldMicroT = MutableStateFlow(0f)
     val magFieldMicroT: StateFlow<Float> = _magFieldMicroT.asStateFlow()
 
     private val magSensor: Sensor? =
         sensorManager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
 
-    private var lastAz = 0.0
-    private var lastPitch = 0.0
-    private var lastRoll = 0.0
     private var lastAcceptNs = 0L
     private var lastMagEmitMs = 0L
-
-    // --- Diagnostic (écran dédié) ---
-    /** Nombre d'événements capteur reçus depuis start(). */
-    @Volatile var eventCount = 0L
-        private set
-    /** Horloge murale (ms) du dernier événement accepté. */
-    @Volatile var lastEventAtMs = 0L
-        private set
-
-    /** Type réel du capteur utilisé (TYPE_ROTATION_VECTOR=11, GAME=15), ou null. */
-    val actualSensorType: Int?
-        get() = sensor?.type
-
-    /**
-     * Vrai si le système a REFUSÉ l'activation du capteur d'orientation
-     * (tuile Pixel « Capteurs désactivés », économiseur de batterie agressif...).
-     * AVANT v0.4.2, cet échec était silencieux : boussole figée sans explication.
-     */
-    @Volatile
-    var rotationRegistrationOk = false
-        private set
-
-    fun start() {
-        rotationRegistrationOk =
-            sensor?.let {
-                sensorManager.registerListener(listener, it, SensorManager.SENSOR_DELAY_GAME)
-            } ?: false
-        magSensor?.let {
-            sensorManager.registerListener(magneticListener, it, SensorManager.SENSOR_DELAY_UI)
-        }
-    }
 
     // Autonomie : bande morte d'emission — quand le telephone ne bouge
     // vraiment pas, on n'emet RIEN (plus de recompositions a 30 Hz pour
@@ -110,24 +73,47 @@ class DeviceOrientation(context: Context) {
         displayRotation = rotation
     }
 
+    // --- Diagnostic (écran dédié) ---
+    /** Nombre d'événements capteur reçus depuis start(). */
+    @Volatile var eventCount = 0L
+        private set
+    /** Horloge murale (ms) du dernier événement accepté. */
+    @Volatile var lastEventAtMs = 0L
+        private set
+
+    /** Type réel du capteur utilisé (TYPE_ROTATION_VECTOR=11, GAME=15), ou null. */
+    val actualSensorType: Int?
+        get() = sensor?.type
+
+    /**
+     * Vrai si le système REFUSE l'activation du capteur d'orientation
+     * (tuile « Capteurs désactivés », économiseur agressif...).
+     */
+    @Volatile
+    var rotationRegistrationOk = false
+        private set
+
+    /** Mode economie d'energie (batterie faible) : capteur re-enregistre lentement. */
+    @Volatile
+    var powerSave = false
+        private set
+
     private val listener = object : SensorEventListener {
         private val rotation = FloatArray(9)
         private val remapped = FloatArray(9)
         private val orientation = FloatArray(3)
 
         override fun onSensorChanged(event: SensorEvent) {
-            // Throttle ~30 Hz. NB : event.timestamp est BUGGÉ sur certains
-            // appareils (microsecondes présentées comme nanosecondes) et
-            // rejetait alors TOUS les evenements (boussole figée). On utilise
-            // l'horloge systeme, fiable partout.
+            // Throttle : event.timestamp est BUGGÉ sur certains appareils ;
+            // on utilise l'horloge systeme. En mode eco, on saute 4 events/5.
             val now = System.nanoTime()
-            if (now - lastAcceptNs < MIN_EVENT_INTERVAL_NS) return
+            val interval = if (powerSave) MIN_EVENT_INTERVAL_NS * 5 else MIN_EVENT_INTERVAL_NS
+            if (now - lastAcceptNs < interval) return
             lastAcceptNs = now
 
             SensorManager.getRotationMatrixFromVector(rotation, event.values)
             // Remappage selon l'orientation de l'ecran (table standard des
-            // applications boussole-camera) : l'azimut reste la direction de
-            // visee de la camera, portrait comme paysage.
+            // applications boussole-camera).
             val (axisX, axisY) = when (displayRotation) {
                 Surface.ROTATION_90 -> SensorManager.AXIS_Y to SensorManager.AXIS_MINUS_Z
                 Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Z
@@ -165,6 +151,10 @@ class DeviceOrientation(context: Context) {
             }
         }
 
+        private var lastAz = 0.0
+        private var lastPitch = 0.0
+        private var lastRoll = 0.0
+
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
     }
 
@@ -178,6 +168,25 @@ class DeviceOrientation(context: Context) {
         }
 
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
+
+    fun start() {
+        val delay = if (powerSave) SensorManager.SENSOR_DELAY_NORMAL else SensorManager.SENSOR_DELAY_GAME
+        rotationRegistrationOk =
+            sensor?.let {
+                sensorManager.registerListener(listener, it, delay)
+            } ?: false
+        magSensor?.let {
+            sensorManager.registerListener(magneticListener, it, SensorManager.SENSOR_DELAY_UI)
+        }
+    }
+
+    /** Active/desactive le mode economie : re-enregistre le capteur lentement. */
+    fun setPowerSave(enabled: Boolean) {
+        if (powerSave == enabled) return
+        powerSave = enabled
+        stop()
+        start()
     }
 
     fun stop() {

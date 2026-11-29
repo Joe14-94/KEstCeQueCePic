@@ -48,7 +48,7 @@ class LocationTracker(private val context: Context) {
             Manifest.permission.ACCESS_FINE_LOCATION,
         ) == PackageManager.PERMISSION_GRANTED
 
-    fun locations(): Flow<Location?> = callbackFlow {
+    fun locations(powerSave: Boolean = false): Flow<Location?> = callbackFlow {
         val lm = context.getSystemService(LocationManager::class.java)
 
         if (!hasPermission()) {
@@ -78,11 +78,14 @@ class LocationTracker(private val context: Context) {
                 @Deprecated("Deprecated in Java")
                 override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
             }
+            // Autonomie : 8 s/8 m en normal, 30 s/50 m en mode eco batterie.
+            val minTime = if (powerSave) 30_000L else 8_000L
+            val minDist = if (powerSave) 50f else 8f
             try {
                 lm.requestLocationUpdates(
                     LocationManager.GPS_PROVIDER,
-                    8_000L, // autonomie : 8 s suffit largement pour viser des sommets a des km
-                    8f,
+                    minTime,
+                    minDist,
                     l,
                     Looper.getMainLooper(),
                 )
@@ -92,7 +95,7 @@ class LocationTracker(private val context: Context) {
             }
         }
 
-        // Sonde l'etat du recepteur toutes les 3 s : gere l'activaton/la coupure
+        // Sonde l'etat du recepteur toutes les 3 s : gere l'activation/la coupure
         // du GPS pendant que l'app est ouverte.
         val poll = launch {
             while (isActive) {

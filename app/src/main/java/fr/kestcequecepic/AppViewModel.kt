@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import fr.kestcequecepic.core.BaroAltitude
+import fr.kestcequecepic.core.BatteryMonitor
 import fr.kestcequecepic.core.DeviceOrientation
 import fr.kestcequecepic.core.GeoMath
 import fr.kestcequecepic.core.HorizonComputer
@@ -75,6 +76,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val tracker = LocationTracker(app)
     private val baro = BaroAltitude(app)
     private val terrain = TerrainSource(app)
+    private val batteryMonitor = BatteryMonitor(app)
+
+    /** Mode economie batterie (< 15 %, hors charge) : capteurs/GPS ralentis. */
+    val powerSave: StateFlow<Boolean> = batteryMonitor.powerSave
 
     /** Vrai si le pack terrain (silhouettes) est embarqué dans cet APK. */
     val terrainAvailable: Boolean
@@ -292,8 +297,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Vrai si le GPS est active dans les reglages du telephone. */
     val gpsEnabled: StateFlow<Boolean> = tracker.gpsEnabled
 
-    val location = permissionTick
-        .flatMapLatest { tracker.locations() }
+    val location = combine(permissionTick, powerSave) { tick, eco -> tick to eco }
+        .flatMapLatest { (_, eco) -> tracker.locations(powerSave = eco) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(10_000), null)
 
     private data class ManualPos(
@@ -382,13 +387,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * l'utilisateur se déplace vraiment (~50 m) — jamais à chaque fix ni à
      * chaque variation barométrique. Null tant que non calculé / pack absent.
      */
-    val horizon: StateFlow<FloatArray?> = positionStable
-        .map { pos ->
+    val horizon: StateFlow<FloatArray?> = combine(positionStable, powerSave) { pos, eco -> pos to eco }
+        .map { (pos, eco) ->
             pos?.let {
-                // clé de déduplication : position arrondie à ~0,0005° (~50 m)
+                // cle de déduplication : ~50 m en normal, ~300 m en mode eco
+                val scale = if (eco) 600.0 else 2000.0
                 Triple(
-                    Math.round(it.latDeg * 2000.0),
-                    Math.round(it.lonDeg * 2000.0),
+                    Math.round(it.latDeg * scale),
+                    Math.round(it.lonDeg * scale),
                     Math.round(it.altM / 10.0).toLong(),
                 ) to it
             }
@@ -537,6 +543,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    override fun onCleared() {
+        super.onCleared()
+        batteryMonitor.stop()
+        stopOrientation()
+    }
+
     // --- Diagnostic capteurs (écran dédié) ---
 
     data class SensorDiagnostics(
@@ -615,12 +627,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private val DISPLAY_CAPS = intArrayOf(80, 160, 260)
     }
 
+    /**
+     * Vrai si la date depasse la validite du modele WMM embarque (2030) :
+     * au-dela, la declinaison est extrapolee — l'utilisateur est prevenu.
+     */
+    val wmmExpired: StateFlow<Boolean> = powerSave // meme duree de vie d'abonnement
+        .map { WorldMagneticModel.isBeyondValidUntil(System.currentTimeMillis()) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     init {
         // Re-ancre l'altitude barometrique sur chaque fix GPS (en fin de classe :
         // le flux location doit etre initialise avant).
         viewModelScope.launch {
             location.collect { fix -> fix?.let { baro.reanchor(it.altitude) } }
         }
+        // Mode eco : capteurs re-enregistres lentement des que la batterie passe sous le seuil.
+        viewModelScope.launch {
+            powerSave.collect { eco -> orientationSensor.setPowerSave(eco) }
+        }
+        batteryMonitor.start()
     }
 
     init {

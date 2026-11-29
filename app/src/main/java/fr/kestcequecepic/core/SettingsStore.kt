@@ -26,6 +26,7 @@ object SettingsKeys {
     val COMPASS_OFFSET_DEG = floatPreferencesKey("compass_offset_deg")
     val NAME_LANGUAGE = intPreferencesKey("name_language") // 0 = local, 1 = francais
     val BARO_ALTITUDE = booleanPreferencesKey("baro_altitude") // active par defaut si capteur
+    val PERMISSIONS_ASKED = booleanPreferencesKey("permissions_asked")
     val LAST_SEEN_VERSION_CODE = intPreferencesKey("last_seen_version_code")
     val FAVORITES_JSON = stringPreferencesKey("favorites_json")
 }

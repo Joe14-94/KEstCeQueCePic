@@ -214,4 +214,7 @@ object WorldMagneticModel {
         val daysInYear = if (cal.isLeapYear(year)) 366.0 else 365.0
         return year + (dayOfYear - 0.5) / daysInYear
     }
+
+    /** Le WMM2025 embarqué est valide de 2025.0 à 2030.0 (5 ans). */
+    fun isBeyondValidUntil(timeMillis: Long): Boolean = decimalYear(timeMillis) > 2030.0
 }

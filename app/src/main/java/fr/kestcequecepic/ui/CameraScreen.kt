@@ -3,11 +3,14 @@ package fr.kestcequecepic.ui
 import android.Manifest
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
+import android.net.Uri
 import android.view.Surface
 import android.view.WindowManager
+import androidx.core.app.ActivityCompat
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -49,6 +52,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -70,6 +75,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.kestcequecepic.AppViewModel
@@ -77,8 +83,11 @@ import fr.kestcequecepic.DataSource
 import fr.kestcequecepic.core.OrientationAngles
 import fr.kestcequecepic.core.Position
 import fr.kestcequecepic.core.wrap360
+import fr.kestcequecepic.core.SettingsKeys
+import fr.kestcequecepic.core.settingsStore
 import fr.kestcequecepic.data.PeakSight
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.atan
@@ -118,15 +127,64 @@ fun CameraScreen(
         locationGranted = result[Manifest.permission.ACCESS_FINE_LOCATION] == true
         vm.permissionTick.value++
     }
+    // C12 : refus DEFINITIF (ne plus demander) -> on propose d'ouvrir les
+    // reglages systeme au lieu de re-demander en boucle.
+    var showPermissionSettings by remember { mutableStateOf(false) }
+    val activity = context as? Activity
     LaunchedEffect(Unit) {
+        val askedBefore =
+            context.settingsStore.data.first()[SettingsKeys.PERMISSIONS_ASKED] ?: false
         if (!cameraGranted || !locationGranted) {
-            launcher.launch(
-                arrayOf(
-                    Manifest.permission.CAMERA,
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                ),
-            )
+            if (askedBefore && activity != null &&
+                (!ActivityCompat.shouldShowRequestPermissionRationale(
+                    activity, Manifest.permission.CAMERA,
+                ) || !ActivityCompat.shouldShowRequestPermissionRationale(
+                    activity, Manifest.permission.ACCESS_FINE_LOCATION,
+                ))
+            ) {
+                showPermissionSettings = true
+            } else {
+                launcher.launch(
+                    arrayOf(
+                        Manifest.permission.CAMERA,
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                    ),
+                )
+                context.settingsStore.edit { it[SettingsKeys.PERMISSIONS_ASKED] = true }
+            }
         }
+    }
+    if (showPermissionSettings) {
+        AlertDialog(
+            onDismissRequest = { showPermissionSettings = false },
+            title = { Text("Permissions nécessaires") },
+            text = {
+                Text(
+                    "La caméra est indispensable pour la vue augmentée et la " +
+                        "localisation pour positionner les sommets. Elles ont été " +
+                        "refusées définitivement : activez-les dans les réglages " +
+                        "du téléphone.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showPermissionSettings = false
+                        runCatching {
+                            context.startActivity(
+                                Intent(
+                                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:${context.packageName}"),
+                                ),
+                            )
+                        }
+                    },
+                ) { Text("Ouvrir les réglages") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPermissionSettings = false }) { Text("Plus tard") }
+            },
+        )
     }
 
     val angles by vm.angles.collectAsStateWithLifecycle()
@@ -140,6 +198,8 @@ fun CameraScreen(
     val dataSource by vm.dataSource.collectAsStateWithLifecycle()
     val gpsEnabled by vm.gpsEnabled.collectAsStateWithLifecycle()
     val baroAlt by vm.baroAltitudeM.collectAsStateWithLifecycle()
+    val powerSave by vm.powerSave.collectAsStateWithLifecycle()
+    val wmmExpired by vm.wmmExpired.collectAsStateWithLifecycle()
 
     val textMeasurer = rememberTextMeasurer()
     val metrics = rememberOverlayMetrics()
@@ -330,6 +390,8 @@ fun CameraScreen(
             compassBlocked = vm.compassBlocked,
             cameraAzDeg = if (position != null) trueAzimuth else null,
             isLandscape = isLandscape,
+            powerSave = powerSave,
+            wmmExpired = wmmExpired,
             onManualPosition = onManualPosition,
             onAbout = onAbout,
             onPeakList = onPeakList,
@@ -514,6 +576,8 @@ private fun StatusOverlay(
     compassBlocked: Boolean,
     cameraAzDeg: Double?,
     isLandscape: Boolean,
+    powerSave: Boolean,
+    wmmExpired: Boolean,
     onManualPosition: () -> Unit,
     onAbout: () -> Unit,
     onPeakList: () -> Unit,
@@ -569,6 +633,12 @@ private fun StatusOverlay(
                     val notices = buildList {
                         if (dataSource == DataSource.PREPARING_EUROPE) {
                             add("préparation des sommets d'Europe…")
+                        }
+                        if (powerSave) {
+                            add("mode éco batterie (<15 %) : capteurs ralentis")
+                        }
+                        if (wmmExpired) {
+                            add("modèle magnétique WMM au-delà de 2030 — précision réduite")
                         }
                         if (compassBlocked) {
                             add(

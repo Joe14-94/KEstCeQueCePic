@@ -29,6 +29,22 @@ object Changelog {
 
     val versions: List<AppVersion> = listOf(
         AppVersion(
+            versionCode = 14,
+            versionName = "0.5.0",
+            date = "29 nov. 2026",
+            headline = "Mode éco batterie, permissions définitives gérées, R8 réactivé",
+            improvements = listOf(
+                "Mode éco automatique sous 15 % de batterie (hors charge) : capteurs " +
+                    "ralentis, GPS espacé à 30 s, horizon moins recalculé — indicateur " +
+                    "dans la barre d'état",
+                "Refus définitif des permissions : l'app propose désormais d'ouvrir " +
+                    "les réglages du téléphone au lieu de re-demander en boucle",
+                "Avertissement si la date dépasse 2030 (validité du modèle WMM2025)",
+                "Minification R8 réactivée avec règles conservatrices, validée sur " +
+                    "appareil réel — APK réduit",
+            ),
+        ),
+        AppVersion(
             versionCode = 13,
             versionName = "0.4.5",
             date = "29 nov. 2026",
