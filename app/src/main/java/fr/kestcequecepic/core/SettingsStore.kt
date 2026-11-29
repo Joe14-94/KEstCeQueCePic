@@ -29,6 +29,12 @@ object SettingsKeys {
     val NAME_LANGUAGE = intPreferencesKey("name_language") // 0 = local, 1 = francais
     val BARO_ALTITUDE = booleanPreferencesKey("baro_altitude") // active par defaut si capteur
     val SHOW_SADDLES = booleanPreferencesKey("show_saddles") // afficher les cols
+    val PACE_FLAT_KMH = floatPreferencesKey("pace_flat_kmh")
+    val PACE_UP_MPH = floatPreferencesKey("pace_up_mph")
+    val PACE_DOWN_MPH = floatPreferencesKey("pace_down_mph")
+    val PACE_TERRAIN = floatPreferencesKey("pace_terrain_factor")
+    val PACE_ETA_TECHNICAL = booleanPreferencesKey("pace_eta_technical")
+    val SHOW_TRAILS = booleanPreferencesKey("show_trails") // surimpression des sentiers
     val PERMISSIONS_ASKED = booleanPreferencesKey("permissions_asked")
     val LAST_SEEN_VERSION_CODE = intPreferencesKey("last_seen_version_code")
     val FAVORITES_JSON = stringPreferencesKey("favorites_json")
@@ -55,6 +61,12 @@ suspend fun Context.setUiSettings(
     nameLanguage: Int? = null,
     useBaroAltitude: Boolean? = null,
     showSaddles: Boolean? = null,
+    paceFlatKmh: Double? = null,
+    paceUpMph: Double? = null,
+    paceDownMph: Double? = null,
+    paceTerrain: Double? = null,
+    etaOnTechnical: Boolean? = null,
+    showTrails: Boolean? = null,
 ) {
     settingsStore.edit { p ->
         labelDensity?.let { p[SettingsKeys.LABEL_DENSITY] = it }
@@ -66,6 +78,12 @@ suspend fun Context.setUiSettings(
         nameLanguage?.let { p[SettingsKeys.NAME_LANGUAGE] = it }
         useBaroAltitude?.let { p[SettingsKeys.BARO_ALTITUDE] = it }
         showSaddles?.let { p[SettingsKeys.SHOW_SADDLES] = it }
+        paceFlatKmh?.let { p[SettingsKeys.PACE_FLAT_KMH] = it.toFloat() }
+        paceUpMph?.let { p[SettingsKeys.PACE_UP_MPH] = it.toFloat() }
+        paceDownMph?.let { p[SettingsKeys.PACE_DOWN_MPH] = it.toFloat() }
+        paceTerrain?.let { p[SettingsKeys.PACE_TERRAIN] = it.toFloat() }
+        etaOnTechnical?.let { p[SettingsKeys.PACE_ETA_TECHNICAL] = it }
+        showTrails?.let { p[SettingsKeys.SHOW_TRAILS] = it }
     }
 }
 

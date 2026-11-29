@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.kestcequecepic.AppViewModel
@@ -109,6 +110,39 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onDiagnostics: () -> Un
                     "« Français » le nom français quand OpenStreetMap le connaît (ex. Cervin).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            SectionTitle("Mon allure (pour le temps estimé)")
+            Text(
+                "Règle de Naismith-Douglas ajustée à votre niveau. Le temps estimé " +
+                    "apparaît dans la fiche d'un sommet/col (uniquement si l'accès n'est " +
+                    "pas technique).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            PaceSlider("Vitesse à plat", settings.paceFlatKmh, 3.0..7.0, "%.1f km/h") {
+                vm.setPace(it, settings.paceUpMph, settings.paceDownMph, settings.paceTerrainFactor)
+            }
+            PaceSlider("Montée", settings.paceUpMph, 200.0..1000.0, "%.0f m/h") {
+                vm.setPace(settings.paceFlatKmh, it, settings.paceDownMph, settings.paceTerrainFactor)
+            }
+            PaceSlider("Descente", settings.paceDownMph, 400.0..2000.0, "%.0f m/h") {
+                vm.setPace(settings.paceFlatKmh, settings.paceUpMph, it, settings.paceTerrainFactor)
+            }
+            PaceSlider("Facteur terrain (éboulis, neige)", settings.paceTerrainFactor, 1.0..1.5, "×%.2f") {
+                vm.setPace(settings.paceFlatKmh, settings.paceUpMph, settings.paceDownMph, it)
+            }
+            SettingSwitch(
+                label = "Afficher le temps même si accès technique",
+                hint = "Par défaut, pas de temps estimé en escalade (>40°).",
+                checked = settings.etaOnTechnical,
+                onCheckedChange = { vm.setEtaOnTechnical(it) },
+            )
+            SettingSwitch(
+                label = "Surimpression des sentiers",
+                hint = "Les sentiers menant aux repères sont tracés dans la vue caméra.",
+                checked = settings.showTrails,
+                onCheckedChange = { vm.setShowTrails(it) },
             )
 
             SectionTitle("Boussole")
@@ -218,6 +252,34 @@ private fun SectionTitle(text: String) {
         style = MaterialTheme.typography.titleMedium,
         color = MaterialTheme.colorScheme.primary,
     )
+}
+
+@Composable
+private fun PaceSlider(
+    label: String,
+    value: Double,
+    range: ClosedFloatingPointRange<Double>,
+    format: String,
+    onChange: (Double) -> Unit,
+) {
+    Column {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                format.format(value),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { onChange(it.toDouble()) },
+            valueRange = range.start.toFloat()..range.endInclusive.toFloat(),
+        )
+    }
 }
 
 @Composable

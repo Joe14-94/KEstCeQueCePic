@@ -5,9 +5,11 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import fr.kestcequecepic.core.Accessibility
 import fr.kestcequecepic.core.BaroAltitude
 import fr.kestcequecepic.core.BatteryMonitor
 import fr.kestcequecepic.core.DeviceOrientation
+import fr.kestcequecepic.core.EtaCalculator
 import fr.kestcequecepic.core.GeoMath
 import fr.kestcequecepic.core.HorizonComputer
 import fr.kestcequecepic.core.LocationTracker
@@ -199,6 +201,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val nameLanguage: Int = 0, // 0 = local, 1 = francais
         val baroAltitude: Boolean = true,
         val showSaddles: Boolean = true,
+        val paceFlatKmh: Double = 5.0,
+        val paceUpMph: Double = 600.0,
+        val paceDownMph: Double = 1000.0,
+        val paceTerrainFactor: Double = 1.0,
+        val etaOnTechnical: Boolean = false,
+        val showTrails: Boolean = true,
     )
 
     val settings: StateFlow<AppSettings> = app.settingsStore.data
@@ -214,6 +222,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 p[SettingsKeys.NAME_LANGUAGE] ?: 0,
                 p[SettingsKeys.BARO_ALTITUDE] ?: true,
                 p[SettingsKeys.SHOW_SADDLES] ?: true,
+                (p[SettingsKeys.PACE_FLAT_KMH] ?: 5f).toDouble(),
+                (p[SettingsKeys.PACE_UP_MPH] ?: 600f).toDouble(),
+                (p[SettingsKeys.PACE_DOWN_MPH] ?: 1000f).toDouble(),
+                (p[SettingsKeys.PACE_TERRAIN] ?: 1f).toDouble(),
+                p[SettingsKeys.PACE_ETA_TECHNICAL] ?: false,
+                p[SettingsKeys.SHOW_TRAILS] ?: true,
             )
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
@@ -290,6 +304,75 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             getApplication<Application>().setUiSettings(showSaddles = enabled)
         }
     }
+
+    fun setPace(flatKmh: Double, upMph: Double, downMph: Double, terrainFactor: Double) {
+        viewModelScope.launch {
+            getApplication<Application>().setUiSettings(
+                paceFlatKmh = flatKmh,
+                paceUpMph = upMph,
+                paceDownMph = downMph,
+                paceTerrain = terrainFactor,
+            )
+        }
+    }
+
+    fun setEtaOnTechnical(enabled: Boolean) {
+        viewModelScope.launch {
+            getApplication<Application>().setUiSettings(etaOnTechnical = enabled)
+        }
+    }
+
+    fun setShowTrails(enabled: Boolean) {
+        viewModelScope.launch {
+            getApplication<Application>().setUiSettings(showTrails = enabled)
+        }
+    }
+
+    /**
+     * ETA + accessibilité vers un repère, calculés À LA DEMANDE (fiche ouverte) :
+     * profil de pente depuis le DEM embarqué + règle de Naismith paramétrée.
+     * Zéro coût tant qu'aucune fiche n'est ouverte.
+     */
+    data class EtaInfo(
+        val etaText: String?,
+        val accessLevel: Accessibility.Level,
+        val dPlusM: Int,
+        val dMinusM: Int,
+        val maxSlopeDeg: Double,
+    )
+
+    suspend fun computeEtaFor(sight: PeakSight): EtaInfo? =
+        withContext(Dispatchers.Default) {
+            val pos = position.value ?: return@withContext null
+            val s = settings.value
+            val prof = Accessibility.profile(
+                sampler = { lat, lon -> terrain.elevationAtBilinear(lat, lon) },
+                fromLat = pos.latDeg, fromLon = pos.lonDeg, fromAltM = pos.altM,
+                toLat = sight.peak.latDeg, toLon = sight.peak.lonDeg,
+                toAltM = sight.peak.eleM.toDouble().coerceAtLeast(1.0),
+            )
+            val dPlus = (sight.peak.eleM - pos.altM).toInt().coerceAtLeast(0)
+            val dMinus = (pos.altM - sight.peak.eleM).toInt().coerceAtLeast(0)
+            val pace = EtaCalculator.Pace(
+                flatKmh = s.paceFlatKmh,
+                upMph = s.paceUpMph,
+                downMph = s.paceDownMph,
+                terrainFactor = s.paceTerrainFactor,
+            )
+            val etaText =
+                if (prof.level == Accessibility.Level.TECHNICAL && !s.etaOnTechnical) {
+                    null // pas d'ETA affiché si accès technique et réglage désactivé
+                } else {
+                    EtaCalculator.compute(
+                        distKm = sight.groundDistKm,
+                        dPlusM = dPlus,
+                        dMinusM = dMinus,
+                        steepDescent = prof.maxSlopeDegNear > 25.0,
+                        pace = pace,
+                    ).format()
+                }
+            EtaInfo(etaText, prof.level, dPlus, dMinus, prof.maxSlopeDegNear)
+        }
 
     // --- Favoris & waypoints personnels (stockage local) ---
 

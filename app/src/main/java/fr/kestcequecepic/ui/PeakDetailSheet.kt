@@ -45,6 +45,7 @@ fun PeakDetailSheet(
     cameraElDeg: Double,
     calibAzOffsetDeg: Double,
     calibElOffsetDeg: Double,
+    etaInfo: fr.kestcequecepic.AppViewModel.EtaInfo? = null,
     favorite: Boolean,
     onToggleFavorite: () -> Unit,
     onCalibrate: () -> Unit,
@@ -101,6 +102,34 @@ fun PeakDetailSheet(
                 if (sight.dEleM != 0) "Δ%+d m".format(sight.dEleM) else "—",
             )
             DetailRow("Distance à vol d'oiseau", "%.1f km".format(sight.groundDistKm))
+            etaInfo?.let { eta ->
+                when (eta.accessLevel) {
+                    fr.kestcequecepic.core.Accessibility.Level.TRAIL ->
+                        DetailRow(
+                            "Temps estimé (sentier)",
+                            eta.etaText ?: "—",
+                        )
+                    fr.kestcequecepic.core.Accessibility.Level.DIFFICULT ->
+                        DetailRow(
+                            "Accès",
+                            "difficile — pente max ${"%.0f".format(eta.maxSlopeDeg)}° près du repère" +
+                                (eta.etaText?.let { " · ETA ~$it" } ?: ""),
+                        )
+                    fr.kestcequecepic.core.Accessibility.Level.TECHNICAL ->
+                        DetailRow(
+                            "Accès",
+                            "⚠ technique (pente ${"%.0f".format(eta.maxSlopeDeg)}°) — " +
+                                "pas de sentier, escalade probable" +
+                                (eta.etaText?.let { " · ETA indicatif ~$it" } ?: ""),
+                        )
+                }
+                if (eta.dPlusM > 0 || eta.dMinusM > 0) {
+                    DetailRow(
+                        "Dénivelés du trajet",
+                        "+${eta.dPlusM} m / −${eta.dMinusM} m",
+                    )
+                }
+            }
             DetailRow("Azimut", "%.0f° (%s)".format(sight.azDeg, octant(sight.azDeg)))
             DetailRow("Élévation angulaire", "%+.1f°".format(sight.elDeg))
             if (sight.occluded) {

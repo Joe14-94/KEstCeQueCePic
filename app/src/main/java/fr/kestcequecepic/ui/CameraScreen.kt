@@ -300,6 +300,12 @@ fun CameraScreen(
     val isCurrentFavorite = liveSight != null &&
         favorites.any { it.id == liveSight!!.peak.id }
 
+    // ETA + accessibilité calculés à la demande quand une fiche s'ouvre.
+    var etaInfo by remember { mutableStateOf<AppViewModel.EtaInfo?>(null) }
+    LaunchedEffect(liveSight?.peak?.id) {
+        etaInfo = liveSight?.let { vm.computeEtaFor(it) }
+    }
+
     LaunchedEffect(zoomRatio) {
         cameraControl?.setZoomRatio(zoomRatio)
     }
@@ -454,6 +460,7 @@ fun CameraScreen(
                 cameraElDeg = cameraElDeg,
                 calibAzOffsetDeg = settings.calibAzOffsetDeg,
                 calibElOffsetDeg = settings.calibElOffsetDeg,
+                etaInfo = etaInfo,
                 favorite = isCurrentFavorite,
                 onToggleFavorite = { vm.toggleFavorite(sel.peak, sel.displayName) },
                 onCalibrate = {

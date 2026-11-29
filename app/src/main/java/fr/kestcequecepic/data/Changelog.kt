@@ -29,6 +29,23 @@ object Changelog {
 
     val versions: List<AppVersion> = listOf(
         AppVersion(
+            versionCode = 18,
+            versionName = "0.6.0",
+            date = "29 nov. 2026",
+            headline = "Temps estimé vers un repère, avec filtre anti-escalade",
+            improvements = listOf(
+                "Fiche sommet/col : « Temps estimé (sentier) » calculé par la règle de " +
+                    "Naismith-Douglas, avec VOTRE allure réglable (vitesse plat, m/h montée, " +
+                    "m/h descente, facteur terrain) dans Réglages → Mon allure",
+                "Filtre anti-escalade : la pente vers le repère est profilée depuis le " +
+                    "modèle de terrain — au-delà de 40° près du repère, l'accès est marqué " +
+                    "« ⚠ technique, pas de sentier » et aucun temps n'est affiché " +
+                    "(sauf si vous activez l'option)",
+                "Dénivelés du trajet (+D / −D) affichés dans la fiche",
+                "8 nouveaux tests unitaires (ETA + profil de pente) — 33 tests au total",
+            ),
+        ),
+        AppVersion(
             versionCode = 17,
             versionName = "0.5.3",
             date = "29 nov. 2026",
