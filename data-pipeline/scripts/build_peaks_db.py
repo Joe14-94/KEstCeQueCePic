@@ -132,6 +132,15 @@ def main():
     print(f"    dont cols (saddle) : {saddles}")
     print(f"  avec altitude   : {with_ele}")
     print(f"  taille          : {size_mb:.1f} Mo")
+
+    # Version embarquée : hash de la base -> asset peaks_version.txt,
+    # pour que l'app recopie la base sur les installations existantes.
+    import hashlib
+    assets = pathlib.Path(r"C:\Users\Lui\KEstCeQueCePic\app\src\main\assets")
+    assets.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256(OUT.read_bytes()).hexdigest()[:16]
+    (assets / "peaks_version.txt").write_text(digest)
+    print(f"  version embarquee : {digest}")
     if bad:
         print(f"  AVERTISSEMENT : {len(bad)} tuiles illisibles ignorees (relancer fetch) :")
         for name in bad[:10]:

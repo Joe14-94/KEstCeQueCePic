@@ -41,8 +41,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.kestcequecepic.AppViewModel
+import fr.kestcequecepic.core.trueAzimuthDeg
 import fr.kestcequecepic.core.wrap180
-import fr.kestcequecepic.core.wrap360
 import fr.kestcequecepic.data.PeakSight
 import fr.kestcequecepic.data.Visibility
 
@@ -130,7 +130,7 @@ fun PeakListScreen(
                 LazyColumn(Modifier.fillMaxSize()) {
                     items(items, key = { it.peak.id }) { sight ->
                         val cameraAzDeg =
-                            if (hasPosition) wrap360(angles.azimuthDeg - declination) else null
+                            if (hasPosition) trueAzimuthDeg(angles.azimuthDeg, declination) else null
                         PeakRow(
                             sight = sight,
                             hasPosition = hasPosition,

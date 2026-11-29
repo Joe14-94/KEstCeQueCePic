@@ -24,7 +24,7 @@ object HorizonComputer {
     // l'observateur peut être 400+ m au-dessus du vrai sol en pente —
     // il produisait une muraille fantôme à +49° (retour terrain v0.4.3/v0.4.4).
     private const val D_START = 900.0 // m
-    private const val D_GROWTH = 1.035
+    private const val D_GROWTH = 1.02 // 1.035 donnait un pas de ~10 km à 300 km
     private const val D_MAX = 300_000.0
     private const val BEST_INIT = -0.15 // rad (~ -8.6°, sous l'horizon marin)
 

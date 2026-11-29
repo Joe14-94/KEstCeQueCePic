@@ -40,10 +40,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import fr.kestcequecepic.AppViewModel
 import fr.kestcequecepic.core.PoiGpx
+import fr.kestcequecepic.core.trueAzimuthDeg
 import fr.kestcequecepic.core.wrap180
-import fr.kestcequecepic.core.wrap360
 import fr.kestcequecepic.data.FavPoint
 
 /**
@@ -56,6 +60,7 @@ import fr.kestcequecepic.data.FavPoint
 @Composable
 fun PoiListScreen(vm: AppViewModel, onBack: () -> Unit, onGoCamera: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val position by vm.position.collectAsStateWithLifecycle()
     val angles by vm.angles.collectAsStateWithLifecycle()
@@ -66,16 +71,19 @@ fun PoiListScreen(vm: AppViewModel, onBack: () -> Unit, onGoCamera: () -> Unit) 
         ActivityResultContracts.GetContent(),
     ) { uri: Uri? ->
         uri ?: return@rememberLauncherForActivityResult
-        val points = PoiGpx.parse(context, uri)
-        if (points.isEmpty()) {
-            Toast.makeText(context, "Aucun <wpt> trouvé dans ce fichier", Toast.LENGTH_LONG).show()
-        } else {
-            vm.importPoints(points)
-            Toast.makeText(
-                context,
-                "${points.size} point(s) importé(s)",
-                Toast.LENGTH_LONG,
-            ).show()
+        // Parse hors du thread principal (audit) ; on compte les AJOUTS réels.
+        scope.launch {
+            val points = with(kotlinx.coroutines.Dispatchers.IO) { PoiGpx.parse(context, uri) }
+            if (points.isEmpty()) {
+                Toast.makeText(context, "Aucun <wpt> trouvé dans ce fichier", Toast.LENGTH_LONG).show()
+            } else {
+                val added = vm.importPoints(points)
+                Toast.makeText(
+                    context,
+                    "$added point(s) importé(s) (${points.size} lus)",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
         }
     }
 
@@ -122,7 +130,7 @@ fun PoiListScreen(vm: AppViewModel, onBack: () -> Unit, onGoCamera: () -> Unit) 
                     )
                 }
             } else {
-                val cameraAz = position?.let { wrap360(angles.azimuthDeg - declination) }
+                val cameraAz = position?.let { trueAzimuthDeg(angles.azimuthDeg, declination) }
                 LazyColumn(Modifier.fillMaxSize()) {
                     items(favorites, key = { it.id }) { fav ->
                         PoiRow(

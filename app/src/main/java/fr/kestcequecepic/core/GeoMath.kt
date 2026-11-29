@@ -77,3 +77,29 @@ fun wrap180(deg: Double): Double = ((deg + 540.0) % 360.0) - 180.0
 
 /** Ramene un angle dans l'intervalle [0, 360[. */
 fun wrap360(deg: Double): Double = ((deg % 360.0) + 360.0) % 360.0
+
+/**
+ * Azimut VRAI (nord géographique) depuis l'azimut magnétique du capteur.
+ *
+ * RÈGLE (corrigée v0.6.2, l'audit a trouvé le signe inversé) :
+ *   azimut vrai = azimut magnétique + déclinaison
+ * (D positive = est : à Chamonix D=+3,2° → vrai = mag + 3,2°).
+ * Le code soustrayait D → erreur de 2×D (~6,5° à Chamonix, ~22° en Islande).
+ */
+fun trueAzimuthDeg(
+    magAzDeg: Double,
+    declinationDeg: Double,
+    compassOffsetDeg: Double = 0.0,
+    calibAzOffsetDeg: Double = 0.0,
+): Double = wrap360(magAzDeg + declinationDeg - compassOffsetDeg - calibAzOffsetDeg)
+
+/**
+ * Offset de calibration par repère connu : l'utilisateur vise le repère S
+ * (azimut vrai S) avec une visée dont l'azimut brut (sans offset de calib)
+ * est cameraAzRawDeg. On veut qu'après correction, l'azimut affiché vaille S :
+ *   cameraAzRaw + D - compass - calib = S  =>  calib = cameraAzRaw - S
+ * (cameraAzRaw ne doit PAS contenir l'ancien offset de calibration, sinon
+ * les calibrations successives s'accumuleraient — bug corrigé v0.6.2.)
+ */
+fun calibAzOffsetDeg(sightAzDeg: Double, cameraAzRawDeg: Double): Double =
+    wrap180(cameraAzRawDeg - sightAzDeg)

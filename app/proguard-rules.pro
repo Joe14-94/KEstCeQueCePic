@@ -7,8 +7,10 @@
 # + attributs nécessaires (annotations Compose, signatures Kotlin).
 
 -keep class kotlinx.coroutines.** { *; }
--keep class kotlinx.** { *; }
--keep class kotlin.** { *; }
+-keep class kotlin.Metadata { *; }
+-keep class kotlin.jvm.internal.** { *; }
+-keep class kotlin.text.** { *; }
+-dontwarn kotlin.**
 -keep class androidx.compose.** { *; }
 -keep class androidx.datastore.** { *; }
 -keep class androidx.camera.** { *; }

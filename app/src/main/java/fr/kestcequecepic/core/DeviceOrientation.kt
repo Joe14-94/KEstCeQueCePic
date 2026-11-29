@@ -183,7 +183,10 @@ class DeviceOrientation(context: Context) {
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
     }
 
+    private var running = false
+
     fun start() {
+        running = true
         val delay = if (powerSave) SensorManager.SENSOR_DELAY_NORMAL else SensorManager.SENSOR_DELAY_GAME
         rotationRegistrationOk =
             sensor?.let {
@@ -194,15 +197,18 @@ class DeviceOrientation(context: Context) {
         }
     }
 
-    /** Active/desactive le mode economie : re-enregistre le capteur lentement. */
+    /** Active/desactive le mode economie. Ne rallume PAS si les capteurs sont arrêtés (bug audit). */
     fun setPowerSave(enabled: Boolean) {
         if (powerSave == enabled) return
         powerSave = enabled
-        stop()
-        start()
+        if (running) {
+            stop()
+            start()
+        }
     }
 
     fun stop() {
+        running = false
         sensorManager.unregisterListener(listener)
         sensorManager.unregisterListener(magneticListener)
     }

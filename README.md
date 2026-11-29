@@ -7,7 +7,7 @@ Identifiez les sommets autour de vous — **100 % hors-ligne, zéro traceur**, d
 - **Code : GPLv3** (voir `LICENSE`) — les versions distribuées doivent publier leurs sources.
 - **Données sommets : © Les contributeurs OpenStreetMap, licence ODbL** (base embarquée, attribuée dans l'app et sur les photos).
 - Modèle magnétique WMM2025 : coefficients NOAA/NCEI du domaine public.
-- Terrain (prévu v0.3) : Copernicus DEM (« Contains modified Copernicus data »).
+- Terrain (livré v0.3) : tuiles Terrarium (AWS Open Data) = SRTM/GMTED2010 (domaine public) + EU-DEM en Europe (Contains modified Copernicus data).
 
 ## Promesses
 - **Pas de permission INTERNET** : Android interdit physiquement toute connexion réseau à l'app.

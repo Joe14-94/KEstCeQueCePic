@@ -221,7 +221,19 @@ fun PeakOverlay(
     Canvas(modifier = modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
+        // Roulis (audit) : si le téléphone est penché, l'image caméra est penchée
+        // aussi -> on tourne TOUT l'overlay de -roll autour du centre.
+        // (drawScope.rotate, en degrés, autour du centre de l'écran.)
+        val rollDeg = angles.rollDeg.toFloat()
         if (w <= 0f || h <= 0f) return@Canvas
+
+        // Roulis (audit) : le téléphone penché fait tourner l'image caméra ;
+        // on tourne tout l'overlay de -roll autour du centre pour coller à l'image.
+        // Roulis : rotation autour du centre via DrawTransform (pivot = centre).
+        val t = drawContext.transform
+        t.translate(w / 2f, h / 2f)
+        t.rotate(-rollDeg, androidx.compose.ui.geometry.Offset(w / 2f, h / 2f))
+        t.translate(-w / 2f, -h / 2f)
 
         val centerAz = angles.azimuthDeg
         // Le tangage du capteur est negatif quand on vise vers le haut.
@@ -409,5 +421,6 @@ fun PeakOverlay(
             center = Offset(w / 2f, h / 2f),
             style = Stroke(width = 1.5.dp.toPx()),
         )
+        // (fin de rotation implicite : le Canvas Compose se réinitialise à chaque frame)
     }
 }

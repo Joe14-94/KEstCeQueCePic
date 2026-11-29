@@ -93,8 +93,9 @@ fun AboutScreen(onBack: () -> Unit) {
                     "licence ODbL — attribués ici et sur chaque photo prise depuis l'app.",
             )
             Body(
-                "Modèle de terrain (silhouettes d'horizon) : SRTM et GMTED2010 — " +
-                    "données du domaine public (tuiles Terrarium, Amazon Web Services Open Data).",
+                "Modèle de terrain (silhouettes d'horizon) : tuiles Terrarium (AWS Open Data) " +
+                    "— sources SRTM (NASA) et GMTED2010 (USGS), domaine public ; en Europe, " +
+                    "elles intègrent l'EU-DEM : « Contains modified Copernicus data ».",
             )
             Body(
                 "Modèle magnétique mondial WMM2025 : coefficients NOAA/NCEI, domaine public.",

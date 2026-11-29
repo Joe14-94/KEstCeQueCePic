@@ -29,6 +29,29 @@ object Changelog {
 
     val versions: List<AppVersion> = listOf(
         AppVersion(
+            versionCode = 19,
+            versionName = "0.6.2",
+            date = "29 nov. 2026",
+            headline = "Corrections d'audit : azimut vrai, calibration, géoïde, GPS",
+            improvements = listOf(
+                "🔴 Azimut vrai corrigé : vrai = magnétique + déclinaison (l'ancien code " +
+                    "soustrayait → erreur de 2×D, ~6,5° à Chamonix, ~22° en Islande)",
+                "🔴 Calibration par repère : signe corrigé, calculée depuis l'azimut brut " +
+                    "(plus d'accumulation entre calibrations successives)",
+                "🔴 Alerte « champ magnétique perturbé » : unité µT/nT corrigée — elle ne " +
+                    "s'affichait plus en permanence",
+                "🔴 Mise à jour de la base embarquée sur les installations existantes " +
+                    "(hash de version comparé au démarrage)",
+                "🟠 Altitude GPS corrigée du géoïde (ellipsoïde → mer, grille EGM96 embarquée)",
+                "🟠 GPS : filtre âge < 60 s + précision < 100 m, try/catch, permission COARSE ajoutée",
+                "🟠 Baromètre ancré uniquement sur les fix fiables (< 20 m) et corrigés du géoïde",
+                "🟠 GPS/capteurs actifs uniquement sur la vue caméra ; roulis pris en compte dans la projection",
+                "🟠 Import GPX réparé (flux ouvert pendant le parse, lecture hors thread UI)",
+                "🟠 Photos : attribution ODbL en ASCII propre ; décodage photo sur thread IO",
+                "🟠 Divers : favoris écrits de façon atomique, pas d'horizon à 10 km, R8 affiné, .pyc retiré du dépôt",
+            ),
+        ),
+        AppVersion(
             versionCode = 18,
             versionName = "0.6.0",
             date = "29 nov. 2026",

@@ -29,17 +29,17 @@ data class Position(
 )
 
 /**
- * Position via le GPS du telephone. Le GPS est un recepteur satellite :
- * il fonctionne sans aucune connexion reseau, meme en mode avion.
+ * Position via le GPS du telephone (récepteur satellite, hors-ligne).
  *
- * Surveille aussi l'etat du recepteur : si l'utilisateur coupe le GPS
- * dans les reglages du telephone, l'interface est prevenu (gpsEnabled).
+ * Corrections audit v0.6.2 :
+ * - getLastKnownLocation dans un try (SecurityException si permission retirée) ;
+ * - filtre sur l'AGE (< 60 s) et la PRÉCISION (< 100 m) : un fix vieux de
+ *   plusieurs jours ne doit pas positionner l'utilisateur à l'autre bout du pays ;
+ * - l'altitude GPS (ellipsoïde WGS84) est corrigée du géoïde N -> altitude mer.
  */
 class LocationTracker(private val context: Context) {
 
     private val _gpsEnabled = MutableStateFlow(true)
-
-    /** Vrai si le GPS est active dans les reglages du telephone. */
     val gpsEnabled: StateFlow<Boolean> = _gpsEnabled.asStateFlow()
 
     fun hasPermission(): Boolean =
@@ -47,6 +47,19 @@ class LocationTracker(private val context: Context) {
             context,
             Manifest.permission.ACCESS_FINE_LOCATION,
         ) == PackageManager.PERMISSION_GRANTED
+
+    companion object {
+        const val MAX_FIX_AGE_MS = 60_000L
+        const val MAX_FIX_ACCURACY_M = 100f
+    }
+
+    private fun accept(location: Location): Boolean =
+        System.currentTimeMillis() - location.time <= MAX_FIX_AGE_MS &&
+            (!location.hasAccuracy() || location.accuracy <= MAX_FIX_ACCURACY_M)
+
+    /** Altitude au-dessus de la MER (GPS ellipsoïde corrigé du géoïde). */
+    private fun altM(location: Location): Double =
+        location.altitude - GeoidHeight.at(location.latitude, location.longitude)
 
     fun locations(powerSave: Boolean = false): Flow<Location?> = callbackFlow {
         val lm = context.getSystemService(LocationManager::class.java)
@@ -66,10 +79,14 @@ class LocationTracker(private val context: Context) {
 
         fun startUpdates() {
             if (listener != null) return
-            lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let { trySend(it) }
+            runCatching {
+                lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                    ?.takeIf { accept(it) }
+                    ?.let { trySend(it) }
+            }
             val l = object : LocationListener {
                 override fun onLocationChanged(location: Location) {
-                    trySend(location)
+                    if (accept(location)) trySend(location)
                 }
 
                 override fun onProviderDisabled(provider: String) = Unit
@@ -95,8 +112,6 @@ class LocationTracker(private val context: Context) {
             }
         }
 
-        // Sonde l'etat du recepteur toutes les 3 s : gere l'activation/la coupure
-        // du GPS pendant que l'app est ouverte.
         val poll = launch {
             while (isActive) {
                 val enabled = runCatching {

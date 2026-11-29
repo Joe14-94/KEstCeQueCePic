@@ -83,6 +83,7 @@ import fr.kestcequecepic.DataSource
 import fr.kestcequecepic.core.OrientationAngles
 import fr.kestcequecepic.core.Position
 import fr.kestcequecepic.core.VisibleFov
+import fr.kestcequecepic.core.trueAzimuthDeg
 import fr.kestcequecepic.core.wrap360
 import fr.kestcequecepic.core.SettingsKeys
 import fr.kestcequecepic.core.settingsStore
@@ -149,6 +150,7 @@ fun CameraScreen(
                     arrayOf(
                         Manifest.permission.CAMERA,
                         Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION, // audit : sinon « approximative » = plus de GPS
                     ),
                 )
                 context.settingsStore.edit { it[SettingsKeys.PERMISSIONS_ASKED] = true }
@@ -218,9 +220,13 @@ fun CameraScreen(
 
     // Reglages ecran : garder allume + luminosite max (restaures en sortie).
     DisposableEffect(Unit) {
-        // Capteurs actifs UNIQUEMENT sur la vue camera (autonomie).
+        // Capteurs + GPS + ancrage baro actifs UNIQUEMENT sur la vue caméra.
         vm.startOrientation()
-        onDispose { vm.stopOrientation() }
+        vm.startBaroAnchor()
+        onDispose {
+            vm.stopOrientation()
+            vm.stopBaroAnchor()
+        }
     }
 
     DisposableEffect(settings.keepScreenOn, settings.maxBrightness) {
@@ -255,10 +261,18 @@ fun CameraScreen(
         imageCapture?.targetRotation = displayRotation
     }
 
-    // Azimut vrai = azimut magnetique - declinaison - decalage manuel - offset
-    // de calibration par repere connu (persistant).
-    val trueAzimuth = wrap360(
-        angles.azimuthDeg - declination - settings.compassOffsetDeg - settings.calibAzOffsetDeg,
+    // Azimut vrai = azimut magnetique + declinaison (D positive = est) - offsets.
+    val trueAzimuth = trueAzimuthDeg(
+        angles.azimuthDeg,
+        declination,
+        settings.compassOffsetDeg,
+        settings.calibAzOffsetDeg,
+    )
+    // Azimut brut SANS offset de calibration (pour la calibration par repère).
+    val cameraAzRaw = trueAzimuthDeg(
+        angles.azimuthDeg,
+        declination,
+        settings.compassOffsetDeg,
     )
     // L'offset vertical de calibration décale le tangage : centerEl = -(pitch - calibEl).
     val correctedAngles = OrientationAngles(
@@ -327,9 +341,11 @@ fun CameraScreen(
             object : ImageCapture.OnImageCapturedCallback() {
                 override fun onCaptureSuccess(image: ImageProxy) {
                     val rotation = image.imageInfo.rotationDegrees
-                    val bitmap = image.toBitmap()
-                    image.close()
+                    // Audit : toBitmap() en pleine résolution (50 Mpx) sur le thread
+                    // principal = saccades/OOM. On décode sur IO.
                     scope.launch(Dispatchers.IO) {
+                        val bitmap = image.toBitmap()
+                        image.close()
                         val result = PhotoSaver.saveWithOverlay(
                             context = context,
                             photo = bitmap,
@@ -464,7 +480,7 @@ fun CameraScreen(
                 favorite = isCurrentFavorite,
                 onToggleFavorite = { vm.toggleFavorite(sel.peak, sel.displayName) },
                 onCalibrate = {
-                    vm.calibrateOnSight(sel, trueAzimuth, cameraElDeg)
+                    vm.calibrateOnSight(sel, cameraAzRaw, cameraElDeg)
                     Toast.makeText(
                         context,
                         "Calibration enregistrée sur « ${sel.displayName} »",

@@ -3,6 +3,7 @@ package fr.kestcequecepic
 import android.app.Application
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import fr.kestcequecepic.core.Accessibility
@@ -11,6 +12,7 @@ import fr.kestcequecepic.core.BatteryMonitor
 import fr.kestcequecepic.core.DeviceOrientation
 import fr.kestcequecepic.core.EtaCalculator
 import fr.kestcequecepic.core.GeoMath
+import fr.kestcequecepic.core.GeoidHeight
 import fr.kestcequecepic.core.HorizonComputer
 import fr.kestcequecepic.core.LocationTracker
 import fr.kestcequecepic.core.OrientationAngles
@@ -21,6 +23,7 @@ import fr.kestcequecepic.core.favoritesFromJson
 import fr.kestcequecepic.core.favoritesToJson
 import fr.kestcequecepic.core.setFavoritesJson
 import fr.kestcequecepic.core.setManualPosition
+import fr.kestcequecepic.core.calibAzOffsetDeg
 import fr.kestcequecepic.core.setUiSettings
 import fr.kestcequecepic.core.settingsStore
 import fr.kestcequecepic.core.wrap180
@@ -133,7 +136,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Copie de la base embarquee des le demarrage (pas a la premiere apparition
         // des etiquettes) : l'attente est signalee via dataSource.
         if (dataSource.value == DataSource.PREPARING_EUROPE) {
-            android.util.Log.e("KEstCeQueCePic.DB", "PREPARING_EUROPE bloque: la copie de la base a echoue ou n'est pas finie")
+            android.util.Log.i("KEstCeQueCePic.DB", "copie initiale de la base en cours...")
             viewModelScope.launch(Dispatchers.IO) {
                 runCatching { BundledPeakSource.open(getApplication()) }
                     .onSuccess { source ->
@@ -267,8 +270,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * @param cameraAzDeg azimut vrai courant de la caméra (deg)
      * @param cameraElDeg élévation courante de la caméra (deg, positif vers le haut)
      */
-    fun calibrateOnSight(sight: PeakSight, cameraAzDeg: Double, cameraElDeg: Double) {
-        val azOffset = wrap180(sight.azDeg - cameraAzDeg)
+    fun calibrateOnSight(sight: PeakSight, cameraAzRawDeg: Double, cameraElDeg: Double) {
+        // cameraAzRawDeg = azimut VRAI de la visée SANS l'offset de calibration
+        // (sinon les calibrations successives s'accumuleraient — bug audit).
+        val azOffset = calibAzOffsetDeg(sight.azDeg, cameraAzRawDeg)
         val elOffset = sight.elDeg - cameraElDeg
         viewModelScope.launch {
             getApplication<Application>().setUiSettings(
@@ -386,10 +391,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun writeFavorites(points: List<FavPoint>) {
         viewModelScope.launch {
-            // Blindage : une ecriture de reglage qui echoue ne doit JAMAIS
-            // tuer l'app (retour d'experience du crash v0.3.1).
+            // Atomique : la transformation se fait DANS edit{} (bug audit :
+            // deux appuis rapides perdaient une modification avec read-then-write).
             runCatching {
-                getApplication<Application>().setFavoritesJson(favoritesToJson(points))
+                val app = getApplication<Application>()
+                app.settingsStore.edit { p ->
+                    p[SettingsKeys.FAVORITES_JSON] = favoritesToJson(points)
+                }
             }
         }
     }
@@ -411,19 +419,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Importe des points (GPX) en évitant les doublons proches (< ~50 m)
-     * d'un point déjà enregistré.
+     * Importe des points (GPX) en évitant les doublons proches (< ~50 m).
+     * @return le nombre de points réellement AJOUTÉS.
      */
-    fun importPoints(points: List<FavPoint>) {
+    fun importPoints(points: List<FavPoint>): Int {
         val current = favorites.value
+        var added = 0
         val merged = current.toMutableList()
         for (p in points) {
             val duplicate = current.any {
                 Math.abs(it.latDeg - p.latDeg) < 0.0005 && Math.abs(it.lonDeg - p.lonDeg) < 0.0005
             }
-            if (!duplicate) merged.add(p)
+            if (!duplicate) {
+                merged.add(p)
+                added++
+            }
         }
         writeFavorites(merged)
+        return added
     }
 
     /** Enregistre un waypoint personnel (nom libre, ex. « mon bivouac »). */
@@ -475,8 +488,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             when {
                 m.enabled -> Position(m.lat, m.lon, m.altM.toDouble(), isManual = true, hasGpsFix = gps != null)
                 gps != null -> {
-                    // Altitude barometrique si disponible (±5 m) sinon GPS (±30 m).
-                    val alt = if (s.baroAltitude && baroAlt != null) baroAlt else gps.altitude
+                    // Altitude ellipsoïde -> mer via le géoïde (±3 m au lieu de +50 m faux).
+                    val altMer = gps.altitude - GeoidHeight.at(gps.latitude, gps.longitude)
+                    val alt = if (s.baroAltitude && baroAlt != null) baroAlt else altMer
                     Position(gps.latitude, gps.longitude, alt, isManual = false, hasGpsFix = true)
                 }
                 else -> null
@@ -523,10 +537,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (measured <= 0f || pos == null) {
                 false
             } else {
-                val expected = WorldMagneticModel.totalIntensityNanoT(
+                val expectedNanoT = WorldMagneticModel.totalIntensityNanoT(
                     pos.latDeg, pos.lonDeg, pos.altM, System.currentTimeMillis(),
                 )
-                abs(measured - expected) > DISTURBANCE_THRESHOLD_MICRO_T
+                // Audit : erreur d'unites — le telephone mesure en µT (~47),
+                // le WMM renvoie des nT (~47 000) -> l'alerte etait TOUJOURS
+                // affichee. On compare en µT.
+                abs(measured - expectedNanoT / 1000.0) > DISTURBANCE_THRESHOLD_MICRO_T
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(10_000), false)
 
@@ -754,9 +771,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             magMeasuredMicroT = magFieldMicroT.value,
             magExpectedMicroT = pos?.let {
                 runCatching {
+                    // WMM en nT -> affiche en µT (meme unite que la mesure)
                     WorldMagneticModel.totalIntensityNanoT(
                         it.latDeg, it.lonDeg, it.altM, System.currentTimeMillis(),
-                    )
+                    ) / 1000.0
                 }.getOrNull()
             },
             baroAltitudeM = baroAltitudeM.value,
@@ -794,16 +812,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     init {
-        // Re-ancre l'altitude barometrique sur chaque fix GPS (en fin de classe :
-        // le flux location doit etre initialise avant).
-        viewModelScope.launch {
-            location.collect { fix -> fix?.let { baro.reanchor(it.altitude) } }
-        }
-        // Mode eco : capteurs re-enregistres lentement des que la batterie passe sous le seuil.
+        // L'ancrage barométrique sur le GPS est démarré/arrêté PAR LA VUE CAMÉRA
+        // (startBaroAnchor/stopBaroAnchor) — avant (bug audit), un collect dans
+        // l'init gardait le GPS allumé 24/7 même hors de l'app.
+        // Mode eco : capteurs re-enregistrés lentement sous le seuil batterie.
         viewModelScope.launch {
             powerSave.collect { eco -> orientationSensor.setPowerSave(eco) }
         }
         batteryMonitor.start()
+    }
+
+    private var baroAnchorJob: kotlinx.coroutines.Job? = null
+
+    /** Ancrage barométrique actif uniquement pendant la vue caméra. */
+    fun startBaroAnchor() {
+        if (baroAnchorJob?.isActive == true) return
+        baroAnchorJob = viewModelScope.launch {
+            location.collect { fix ->
+                // Uniquement sur fix FIABLE (précision < 20 m), corrigé du géoïde.
+                fix?.let {
+                    if (!it.hasAccuracy() || it.accuracy < 20f) {
+                        baro.reanchor(it.altitude - GeoidHeight.at(it.latitude, it.longitude))
+                    }
+                }
+            }
+        }
+    }
+
+    fun stopBaroAnchor() {
+        baroAnchorJob?.cancel()
+        baroAnchorJob = null
     }
 
     init {

@@ -146,24 +146,39 @@ class BundledPeakSource private constructor(
 
     companion object {
         private const val ASSET = "peaks_europe.db"
+        private const val VERSION_ASSET = "peaks_version.txt"
 
         /** La base est-elle embarquee dans cet APK ? */
         fun available(context: Context): Boolean =
             context.assets.list("").orEmpty().contains(ASSET)
 
+        /** Version embarquée de la base (hash), ou null. */
+        private fun bundledVersion(context: Context): String? = runCatching {
+            context.assets.open(VERSION_ASSET).bufferedReader().readText().trim()
+        }.getOrNull()
+
         /**
-         * Copie la base depuis les assets vers l'espace prive (premiere fois),
-         * puis l'ouvre en lecture seule. A appeler hors du thread principal.
+         * Copie la base depuis les assets vers l'espace prive SI elle est
+         * absente OU si sa version diffère de la version embarquée (mise à
+         * jour : ex. v1 -> v2 avec les cols). Puis ouvre en lecture seule.
+         * Appel hors du thread principal.
          */
         fun open(context: Context): BundledPeakSource {
             val file = File(context.filesDir, ASSET)
-            if (!file.exists() || file.length() == 0L) {
+            val versionFile = File(context.filesDir, "$ASSET.version")
+            val wanted = bundledVersion(context)
+            val localVersion = runCatching { versionFile.readText().trim() }.getOrNull()
+            val needCopy =
+                !file.exists() || file.length() == 0L ||
+                    (wanted != null && wanted != localVersion)
+            if (needCopy) {
                 val tmp = File(context.filesDir, "$ASSET.tmp")
                 context.assets.open(ASSET).use { input ->
                     FileOutputStream(tmp).use { output -> input.copyTo(output) }
                 }
                 if (file.exists()) file.delete()
                 check(tmp.renameTo(file)) { "Copie de la base impossible" }
+                if (wanted != null) versionFile.writeText(wanted)
             }
             return BundledPeakSource(
                 SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY),
