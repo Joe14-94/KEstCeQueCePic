@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -54,6 +55,7 @@ import fr.kestcequecepic.data.Visibility
 fun PeakListScreen(
     vm: AppViewModel,
     onBack: () -> Unit,
+    onPoiList: () -> Unit,
     onSelect: (PeakSight) -> Unit,
 ) {
     val sights by vm.sights.collectAsStateWithLifecycle()
@@ -100,6 +102,14 @@ fun PeakListScreen(
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 singleLine = true,
             )
+            TextButton(
+                onClick = onPoiList,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
+            ) {
+                Text("📌 Mes points personnels (POI) — favoris, waypoints, export GPX")
+            }
 
             val items = results ?: sights.sortedBy { it.groundDistKm }
             val hasPosition = position != null

@@ -29,6 +29,21 @@ object Changelog {
 
     val versions: List<AppVersion> = listOf(
         AppVersion(
+            versionCode = 16,
+            versionName = "0.5.2",
+            date = "29 nov. 2026",
+            headline = "Mes points (POI) : liste dédiée + export/import GPX",
+            improvements = listOf(
+                "Écran « Mes points » (depuis la liste) : TOUS les favoris et waypoints, " +
+                    "même hors du rayon de 300 km — ils n'étaient plus visibles nulle part " +
+                    "dès qu'on revenait au GPS réel (cause du « nom pas sauvegardé » perçu)",
+                "Chaque point : nom, coordonnées, distance/azimut/direction, suppression",
+                "Export GPX → Téléchargements/KEstCeQueCePic/POI_<date>.gpx (réutilisable " +
+                    "dans OsmAnd, Gaia GPS, Garmin…) et import GPX via le sélecteur de fichiers",
+                "Le favori enregistre le nom AFFICHÉ (traduction FR comprise)",
+            ),
+        ),
+        AppVersion(
             versionCode = 15,
             versionName = "0.5.1",
             date = "29 nov. 2026",

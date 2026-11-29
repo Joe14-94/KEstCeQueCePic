@@ -265,15 +265,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Ajoute/retire un sommet (ou waypoint) — le coeur de la fiche. */
-    fun toggleFavorite(peak: Peak) {
+    fun toggleFavorite(peak: Peak, displayName: String = peak.name) {
         val current = favorites.value
         val next =
             if (current.any { it.id == peak.id }) {
                 current.filterNot { it.id == peak.id }
             } else {
-                current + FavPoint(peak.id, peak.name, peak.latDeg, peak.lonDeg, peak.eleM, custom = false)
+                current + FavPoint(peak.id, displayName, peak.latDeg, peak.lonDeg, peak.eleM, custom = false)
             }
         writeFavorites(next)
+    }
+
+    fun removePoint(id: Long) {
+        writeFavorites(favorites.value.filterNot { it.id == id })
+    }
+
+    /**
+     * Importe des points (GPX) en évitant les doublons proches (< ~50 m)
+     * d'un point déjà enregistré.
+     */
+    fun importPoints(points: List<FavPoint>) {
+        val current = favorites.value
+        val merged = current.toMutableList()
+        for (p in points) {
+            val duplicate = current.any {
+                Math.abs(it.latDeg - p.latDeg) < 0.0005 && Math.abs(it.lonDeg - p.lonDeg) < 0.0005
+            }
+            if (!duplicate) merged.add(p)
+        }
+        writeFavorites(merged)
     }
 
     /** Enregistre un waypoint personnel (nom libre, ex. « mon bivouac »). */

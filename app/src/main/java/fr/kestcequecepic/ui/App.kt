@@ -25,7 +25,7 @@ private val DarkColors = darkColorScheme(
     onBackground = Color(0xFFE2EDE9),
 )
 
-private enum class Screen { Camera, PeakList, ManualPosition, Settings, Diagnostics, About }
+private enum class Screen { Camera, PeakList, ManualPosition, Settings, Diagnostics, PoiList, About }
 
 @Composable
 fun KApp() {
@@ -66,11 +66,13 @@ fun KApp() {
             Screen.PeakList -> PeakListScreen(
                 vm = vm,
                 onBack = { screen = Screen.Camera },
+                onPoiList = { screen = Screen.PoiList },
                 onSelect = { sight ->
                     selectedSight = sight
                     screen = Screen.Camera
                 },
             )
+            Screen.PoiList -> PoiListScreen(vm = vm, onBack = { screen = Screen.PeakList })
             Screen.ManualPosition -> ManualPositionScreen(
                 vm = vm,
                 onBack = { screen = Screen.Camera },

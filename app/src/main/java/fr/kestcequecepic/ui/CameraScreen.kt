@@ -443,7 +443,7 @@ fun CameraScreen(
                 myAltSource = altSource,
                 cameraAzDeg = if (position != null) trueAzimuth else null,
                 favorite = isCurrentFavorite,
-                onToggleFavorite = { vm.toggleFavorite(sel.peak) },
+                onToggleFavorite = { vm.toggleFavorite(sel.peak, sel.displayName) },
                 onDismiss = { onSelectSight(null) },
                 modifier = Modifier.align(Alignment.BottomCenter).then(sheetWidth),
             )
@@ -560,6 +560,10 @@ private fun CameraPreview(
                         }
                     }
                     onReady(camera.cameraControl, physW, physH, focal, imageCapture)
+                    android.util.Log.e(
+                        "KEstCeQueCePic.CAM",
+                        "physW=$physW physH=$physH focal=$focal mm",
+                    )
                 }
             },
             ContextCompat.getMainExecutor(context),
