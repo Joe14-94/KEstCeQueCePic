@@ -62,6 +62,18 @@ class DeviceOrientation(context: Context) {
     private var lastAcceptNs = 0L
     private var lastMagEmitMs = 0L
 
+    // --- Diagnostic (écran dédié) ---
+    /** Nombre d'événements capteur reçus depuis start(). */
+    @Volatile var eventCount = 0L
+        private set
+    /** Horloge murale (ms) du dernier événement accepté. */
+    @Volatile var lastEventAtMs = 0L
+        private set
+
+    /** Type réel du capteur utilisé (TYPE_ROTATION_VECTOR=11, GAME=15), ou null. */
+    val actualSensorType: Int?
+        get() = sensor?.type
+
     // Autonomie : bande morte d'emission — quand le telephone ne bouge
     // vraiment pas, on n'emet RIEN (plus de recompositions a 30 Hz pour
     // des variations invisibles du bruit capteur).
@@ -116,6 +128,8 @@ class DeviceOrientation(context: Context) {
             lastAz += SMOOTH * wrap180(az - lastAz)
             lastPitch += SMOOTH * (pitch - lastPitch)
             lastRoll += SMOOTH * (roll - lastRoll)
+            eventCount++
+            lastEventAtMs = System.currentTimeMillis()
 
             // Bande morte : n'emet que si le mouvement depasse le seuil
             // sous-pixel (~0,04 deg < 1 px d'ecran).

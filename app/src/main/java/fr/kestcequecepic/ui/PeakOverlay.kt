@@ -265,6 +265,9 @@ fun PeakOverlay(
         }
 
         // --- Silhouette du terrain (M2) : profil d'horizon réel ---
+        // NB : les angles du calculateur sont en RADIANS — convertir en
+        // degrés avant le dessin (bug v0.3.0-v0.4.0 : silhouette écrasée
+        // 57× trop près de la ligne d'horizon).
         horizon?.let { hz ->
             val path = Path()
             var started = false
@@ -272,8 +275,8 @@ fun PeakOverlay(
             val step = 6f
             while (x <= w) {
                 val azHere = centerAz + ((x - w / 2f) / pxPerDeg.toDouble())
-                val el = HorizonComputer.angleAt(hz, azHere).toDouble()
-                val y = h / 2f - (el - centerEl).toFloat() * pxPerDeg
+                val elDeg = Math.toDegrees(HorizonComputer.angleAt(hz, azHere).toDouble())
+                val y = h / 2f - (elDeg - centerEl).toFloat() * pxPerDeg
                 // Skia plante sur toute coordonnée non finie — garde-fou.
                 if (!y.isFinite() || !x.isFinite()) break
                 if (!started) {
@@ -285,10 +288,34 @@ fun PeakOverlay(
                 x += step
             }
             if (started) {
+                // Masse du relief légèrement assombrie sous la silhouette :
+                // rend la ligne LISIBLE contre le paysage (style PeakFinder).
+                path.lineTo(w, h)
+                path.lineTo(0f, h)
+                path.close()
+                drawPath(path = path, color = Color(0x14000000))
+                // Tracé de la crête lui-même
+                val stroke = Path()
+                var sx = 0f
+                var sStarted = false
+                while (sx <= w) {
+                    val azHere = centerAz + ((sx - w / 2f) / pxPerDeg.toDouble())
+                    val elDeg = Math.toDegrees(HorizonComputer.angleAt(hz, azHere).toDouble())
+                    val y = h / 2f - (elDeg - centerEl).toFloat() * pxPerDeg
+                    if (y.isFinite()) {
+                        if (!sStarted) {
+                            stroke.moveTo(sx, y)
+                            sStarted = true
+                        } else {
+                            stroke.lineTo(sx, y)
+                        }
+                    }
+                    sx += step
+                }
                 drawPath(
-                    path = path,
-                    color = Color.White.copy(alpha = 0.30f),
-                    style = Stroke(width = 1.2.dp.toPx()),
+                    path = stroke,
+                    color = Color(0x73FFFFFF),
+                    style = Stroke(width = 1.5.dp.toPx()),
                 )
             }
         }
@@ -308,7 +335,11 @@ fun PeakOverlay(
                 end = Offset(item.px, item.py - m.stemLenPx),
                 strokeWidth = 1.5.dp.toPx(),
             )
-            drawCircle(color = dotColor, radius = m.dotRadiusPx, center = item.marker)
+            drawCircle(
+                color = dotColor,
+                radius = m.dotRadiusPx * dotScale(item.sight),
+                center = item.marker,
+            )
             drawText(
                 item.nameLayout,
                 topLeft = item.topLeft,

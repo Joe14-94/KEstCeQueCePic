@@ -513,6 +513,76 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // --- Diagnostic capteurs (écran dédié) ---
+
+    data class SensorDiagnostics(
+        val rotationSensorType: Int?,
+        val rotationSensorName: String,
+        val eventCount: Long,
+        val lastEventAgeMs: Long,
+        val azimuthDeg: Double,
+        val pitchDeg: Double,
+        val rollDeg: Double,
+        val declinationDeg: Double,
+        val magMeasuredMicroT: Float,
+        val magExpectedMicroT: Double?,
+        val baroAltitudeM: Double?,
+        val gpsEnabled: Boolean,
+        val positionSource: String,
+        val positionCoords: String,
+        val horizonComputed: Boolean,
+        val horizonMinDeg: Float?,
+        val horizonMaxDeg: Float?,
+        val dataSource: DataSource,
+        val terrainAvailable: Boolean,
+    )
+
+    /** Instantané des capteurs pour l'écran de diagnostic (pull, pas de flux). */
+    fun readDiagnostics(): SensorDiagnostics {
+        val app = getApplication<Application>()
+        val pos = position.value
+        val hz = horizon.value
+        val sensorType = orientationSensor.actualSensorType
+        return SensorDiagnostics(
+            rotationSensorType = sensorType,
+            rotationSensorName = when (sensorType) {
+                android.hardware.Sensor.TYPE_ROTATION_VECTOR -> "ROTATION_VECTOR (nord magnétique)"
+                android.hardware.Sensor.TYPE_GAME_ROTATION_VECTOR -> "GAME_ROTATION_VECTOR (nord non magnétique !)"
+                null -> "ABSENT"
+                else -> "type $sensorType"
+            },
+            eventCount = orientationSensor.eventCount,
+            lastEventAgeMs = if (orientationSensor.lastEventAtMs == 0L) -1 else System.currentTimeMillis() - orientationSensor.lastEventAtMs,
+            azimuthDeg = angles.value.azimuthDeg,
+            pitchDeg = angles.value.pitchDeg,
+            rollDeg = angles.value.rollDeg,
+            declinationDeg = declinationDeg.value,
+            magMeasuredMicroT = magFieldMicroT.value,
+            magExpectedMicroT = pos?.let {
+                runCatching {
+                    WorldMagneticModel.totalIntensityNanoT(
+                        it.latDeg, it.lonDeg, it.altM, System.currentTimeMillis(),
+                    )
+                }.getOrNull()
+            },
+            baroAltitudeM = baroAltitudeM.value,
+            gpsEnabled = tracker.gpsEnabled.value,
+            positionSource = when {
+                pos == null -> "aucune"
+                pos.isManual -> "manuelle (simulation)"
+                else -> "GPS"
+            },
+            positionCoords = pos?.let {
+                "%.4f, %.4f · %.0f m".format(it.latDeg, it.lonDeg, it.altM)
+            } ?: "—",
+            horizonComputed = hz != null,
+            horizonMinDeg = hz?.minOf { Math.toDegrees(it.toDouble()) }?.toFloat(),
+            horizonMaxDeg = hz?.maxOf { Math.toDegrees(it.toDouble()) }?.toFloat(),
+            dataSource = dataSource.value,
+            terrainAvailable = terrain.isAvailable(),
+        )
+    }
+
     companion object {
         private const val RADIUS_KM = 300.0
         private const val NEAR_KM = 15.0

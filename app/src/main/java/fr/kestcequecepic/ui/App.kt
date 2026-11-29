@@ -25,7 +25,7 @@ private val DarkColors = darkColorScheme(
     onBackground = Color(0xFFE2EDE9),
 )
 
-private enum class Screen { Camera, PeakList, ManualPosition, Settings, About }
+private enum class Screen { Camera, PeakList, ManualPosition, Settings, Diagnostics, About }
 
 @Composable
 fun KApp() {
@@ -78,7 +78,9 @@ fun KApp() {
             Screen.Settings -> SettingsScreen(
                 vm = vm,
                 onBack = { screen = Screen.Camera },
+                onDiagnostics = { screen = Screen.Diagnostics },
             )
+            Screen.Diagnostics -> DiagnosticsScreen(vm = vm, onBack = { screen = Screen.Settings })
             Screen.About -> AboutScreen(onBack = { screen = Screen.Camera })
         }
     }

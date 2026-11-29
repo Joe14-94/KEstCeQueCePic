@@ -36,7 +36,7 @@ import fr.kestcequecepic.data.Changelog
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
+fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onDiagnostics: () -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val dataSource by vm.dataSource.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -142,6 +142,17 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 checked = settings.maxBrightness,
                 onCheckedChange = { vm.setMaxBrightness(it) },
             )
+
+            SectionTitle("Diagnostic")
+            Text(
+                "Boussole ou vue suspectes ? Cet écran lit les valeurs brutes des " +
+                    "capteurs et localise précisément où la chaîne casse.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Button(onClick = onDiagnostics) {
+                Text("Diagnostic capteurs")
+            }
 
             SectionTitle("Mises à jour")
             Text(

@@ -214,7 +214,7 @@ object OverlayBitmapRenderer {
             az += 15.0
         }
 
-        // --- Silhouette du terrain (M2) ---
+        // --- Silhouette du terrain (M2) — angles RADIANS -> degres ---
         if (horizonAngles != null) {
             val path = android.graphics.Path()
             var started = false
@@ -222,17 +222,38 @@ object OverlayBitmapRenderer {
             val step = 6f
             while (x <= w) {
                 val azHere = centerAz + ((x - w / 2f) / pxPerDeg.toDouble())
-                val el = HorizonComputer.angleAt(horizonAngles, azHere).toDouble()
-                val y = h / 2f - (el - centerEl).toFloat() * pxPerDeg
-                if (started) path.lineTo(x, y) else { path.moveTo(x, y); started = true }
+                val elDeg = Math.toDegrees(HorizonComputer.angleAt(horizonAngles, azHere).toDouble())
+                val y = h / 2f - (elDeg - centerEl).toFloat() * pxPerDeg
+                if (y.isFinite()) {
+                    if (started) path.lineTo(x, y) else { path.moveTo(x, y); started = true }
+                }
                 x += step
             }
-            val silhouettePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                color = 0x4DFFFFFF.toInt()
-                strokeWidth = w / 600f
+            if (started) {
+                path.lineTo(w, h)
+                path.lineTo(0f, h)
+                path.close()
+                val fillPaint = Paint().apply { color = 0x14000000; isAntiAlias = true }
+                canvas.drawPath(path, fillPaint)
+                val strokePath = android.graphics.Path()
+                var sx = 0f
+                var sStarted = false
+                while (sx <= w) {
+                    val azHere = centerAz + ((sx - w / 2f) / pxPerDeg.toDouble())
+                    val elDeg = Math.toDegrees(HorizonComputer.angleAt(horizonAngles, azHere).toDouble())
+                    val y = h / 2f - (elDeg - centerEl).toFloat() * pxPerDeg
+                    if (y.isFinite()) {
+                        if (sStarted) strokePath.lineTo(sx, y) else { strokePath.moveTo(sx, y); sStarted = true }
+                    }
+                    sx += step
+                }
+                val silhouettePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    color = 0x73FFFFFF.toInt()
+                    strokeWidth = w / 500f
+                }
+                canvas.drawPath(strokePath, silhouettePaint)
             }
-            canvas.drawPath(path, silhouettePaint)
         }
 
         // --- Sommets (ordre d'importance fourni par l'appelant) ---

@@ -26,9 +26,9 @@ fun markerColors(sight: PeakSight): Pair<Long, Long> {
         sight.occluded -> 0x738A9A97L to 0xFF8A9A97L
         sight.kind == MarkerKind.FAVORITE -> 0xF27FD4A8L to 0xFF7FD4A8L
         sight.kind == MarkerKind.CUSTOM -> 0xF26EC1FFL to 0xFF6EC1FFL
-        plane == DepthPlane.FOREGROUND -> 0xE6FFFFFFL to 0xFFFFC178L
-        plane == DepthPlane.MIDGROUND -> 0xB3FFFFFFL to 0xFFFFD9A0L
-        else -> 0x80FFFFFFL to 0xFF8FA39EL
+        plane == DepthPlane.FOREGROUND -> 0xE6FFFFFFL to 0xFFFFB74DL
+        plane == DepthPlane.MIDGROUND -> 0x99FFFFFFL to 0xFFDFB98AL
+        else -> 0x66FFFFFFL to 0xFF9AA8A4L
     }
 }
 
@@ -37,7 +37,17 @@ fun labelAlpha(sight: PeakSight): Float = when {
     sight.occluded -> 0.45f
     else -> when (depthPlaneOf(sight.groundDistKm)) {
         DepthPlane.FOREGROUND -> 1.0f
-        DepthPlane.MIDGROUND -> 0.9f
-        DepthPlane.BACKGROUND -> 0.75f
+        DepthPlane.MIDGROUND -> 0.85f
+        DepthPlane.BACKGROUND -> 0.65f
+    }
+}
+
+/** Taille relative du repère selon la profondeur (1er plan plus présent). */
+fun dotScale(sight: PeakSight): Float = when {
+    sight.occluded -> 0.9f
+    else -> when (depthPlaneOf(sight.groundDistKm)) {
+        DepthPlane.FOREGROUND -> 1.3f
+        DepthPlane.MIDGROUND -> 1.0f
+        DepthPlane.BACKGROUND -> 0.8f
     }
 }

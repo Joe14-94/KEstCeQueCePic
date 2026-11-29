@@ -29,6 +29,22 @@ object Changelog {
 
     val versions: List<AppVersion> = listOf(
         AppVersion(
+            versionCode = 9,
+            versionName = "0.4.1",
+            date = "29 nov. 2026",
+            headline = "Silhouette du relief corrigée + diagnostic capteurs",
+            improvements = listOf(
+                "CORRECTIF : la silhouette du terrain était écrasée 57× trop près " +
+                    "de l'horizon (angles en radians dessinés sur une échelle en degrés) — " +
+                    "désormais le relief est visible, avec masse ombrée sous la crête",
+                "Bandes de profondeur renforcées : orange vif / ambre pâle / gris " +
+                    "atténué, tailles de repères différenciées (1er plan ×1,3)",
+                "Écran « Diagnostic capteurs » (Réglages) : type de capteur, compteur " +
+                    "d'événements, âge du dernier événement, azimut brut — localise " +
+                    "précisément un problème de boussole",
+            ),
+        ),
+        AppVersion(
             versionCode = 8,
             versionName = "0.4.0",
             date = "29 nov. 2026",
