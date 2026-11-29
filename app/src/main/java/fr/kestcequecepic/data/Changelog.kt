@@ -29,6 +29,26 @@ object Changelog {
 
     val versions: List<AppVersion> = listOf(
         AppVersion(
+            versionCode = 6,
+            versionName = "0.3.2",
+            date = "29 nov. 2026",
+            headline = "Correction du plantage « Enregistrer » + autonomie",
+            improvements = listOf(
+                "CORRECTIF CRITIQUE : plantage à l'enregistrement d'une position " +
+                    "— la latitude était lue dans la colonne du nom français depuis la " +
+                    "v0.2.0 (aucune étiquette de sommet ne pouvait s'afficher)",
+                "Autonomie : sélection économe (~450 sommets calculés au lieu de ~27 000), " +
+                    "position « stable » débruitée (fini 135 000 calculs géodésiques/s), " +
+                    "GPS espacé à 8 s, capteurs muets quand le téléphone ne bouge pas " +
+                    "et coupés hors des écrans qui en ont besoin, caméra détachée " +
+                    "quand on quitte la vue",
+                "Journal de plantage local : le prochain incident s'affiche dans " +
+                    "À propos, rapportable sans adb ni connexion",
+                "Garde-fous : FOV borné, coordonnées de rendu vérifiées, écritures " +
+                    "de réglages blindées",
+            ),
+        ),
+        AppVersion(
             versionCode = 5,
             versionName = "0.3.1",
             date = "29 nov. 2026",

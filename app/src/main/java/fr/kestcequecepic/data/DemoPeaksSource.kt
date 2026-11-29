@@ -9,8 +9,20 @@ package fr.kestcequecepic.data
  */
 object DemoPeaksSource : PeakSource {
 
-    override fun peaksWithin(latDeg: Double, lonDeg: Double, radiusKm: Double): List<Peak> =
-        DEMO.filter { withinRadius(it, latDeg, lonDeg, radiusKm) }
+    override fun peaksForView(
+        latDeg: Double,
+        lonDeg: Double,
+        nearRadiusKm: Double,
+        farRadiusKm: Double,
+        farLimit: Int,
+    ): List<Peak> {
+        val near = DEMO.filter { withinRadius(it, latDeg, lonDeg, nearRadiusKm) }
+        val far = DEMO
+            .filter { withinRadius(it, latDeg, lonDeg, farRadiusKm) && it.eleM > 0 }
+            .sortedByDescending { it.eleM }
+            .take(farLimit)
+        return (near + far).distinctBy { it.id }
+    }
 
     override fun searchByName(normalizedPrefix: String, limit: Int): List<Peak> {
         if (normalizedPrefix.length < 2) return emptyList()

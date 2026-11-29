@@ -35,11 +35,8 @@ fun KApp() {
         // Sommet selectionne (fiche) — partage entre la vue camera et la liste.
         var selectedSight by remember { mutableStateOf<PeakSight?>(null) }
 
-        // La boussole reste active sur tous les ecrans (fleches de direction).
-        DisposableEffect(Unit) {
-            vm.startOrientation()
-            onDispose { vm.stopOrientation() }
-        }
+        // NB : les capteurs sont demarrés/arretés PAR ÉCRAN (CameraScreen,
+        // PeakListScreen) — rien ne tourne sur Réglages/À propos (autonomie).
 
         // « Quoi de neuf » : detecte automatiquement une version nouvellement
         // installee (changelog embarque, 100 % hors-ligne).

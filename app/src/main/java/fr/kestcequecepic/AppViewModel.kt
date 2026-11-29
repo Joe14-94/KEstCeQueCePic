@@ -33,6 +33,7 @@ import fr.kestcequecepic.data.TerrainSource
 import fr.kestcequecepic.data.normalizeName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -240,7 +241,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun writeFavorites(points: List<FavPoint>) {
         viewModelScope.launch {
-            getApplication<Application>().setFavoritesJson(favoritesToJson(points))
+            // Blindage : une ecriture de reglage qui echoue ne doit JAMAIS
+            // tuer l'app (retour d'experience du crash v0.3.1).
+            runCatching {
+                getApplication<Application>().setFavoritesJson(favoritesToJson(points))
+            }
         }
     }
 
@@ -314,10 +319,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(10_000), null)
 
     /**
+     * Position « stable » : les variations reelles (~11 m, 1 m d'altitude)
+     * passent, le bruit du barometre et du GPS reste silencieux. Tous les
+     * calculs lourds (sommets, horizon, declinaison) s'y abonnent — cle de
+     * l'autonomie : 5 Hz -> quelques recalculs par minute en marche.
+     */
+    private val positionStable: Flow<Position?> = position
+        .map { pos ->
+            pos?.let {
+                Triple(
+                    Math.round(it.latDeg * 10000.0),
+                    Math.round(it.lonDeg * 10000.0),
+                    Math.round(it.altM).toLong(),
+                ) to it
+            }
+        }
+        .distinctUntilChanged { old, new -> old?.first == new?.first }
+        .map { it?.second }
+
+    /**
      * Declinaison magnetique a la position courante (degres, positive = est).
      * Modele WMM2025 (NOAA) embarque, calcule 100 % hors-ligne.
      */
-    val declinationDeg: StateFlow<Double> = position
+    val declinationDeg: StateFlow<Double> = positionStable
         .map { pos ->
             pos?.let {
                 WorldMagneticModel.declinationDeg(
@@ -330,7 +354,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Vrai si le champ magnetique ambiant s'ecarte du champ attendu (WMM). */
     val compassDisturbed: StateFlow<Boolean> =
-        combine(magFieldMicroT, position) { measured, pos ->
+        combine(magFieldMicroT, positionStable) { measured, pos ->
             if (measured <= 0f || pos == null) {
                 false
             } else {
@@ -345,13 +369,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Horizon terrain (radians par azimut 0,5°) : recalculé uniquement quand
-     * l'utilisateur se déplace vraiment (~100 m) — jamais à chaque fix ni à
+     * l'utilisateur se déplace vraiment (~50 m) — jamais à chaque fix ni à
      * chaque variation barométrique. Null tant que non calculé / pack absent.
      */
-    val horizon: StateFlow<FloatArray?> = position
+    val horizon: StateFlow<FloatArray?> = positionStable
         .map { pos ->
             pos?.let {
-                // clé de déduplication : position arrondie à ~0.0005° (~50 m)
+                // clé de déduplication : position arrondie à ~0,0005° (~50 m)
                 Triple(
                     Math.round(it.latDeg * 2000.0),
                     Math.round(it.lonDeg * 2000.0),
@@ -365,19 +389,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (pos == null || !terrain.isAvailable()) {
                 null
             } else {
-                HorizonComputer.compute(
-                    sampler = { lat, lon -> terrain.elevationAt(lat, lon) },
-                    obsLatDeg = pos.latDeg,
-                    obsLonDeg = pos.lonDeg,
-                    obsAltM = pos.altM,
-                )
+                // Blindage : aucun calcul terrain ne doit pouvoir tuer l'app.
+                runCatching {
+                    HorizonComputer.compute(
+                        sampler = { lat, lon -> terrain.elevationAt(lat, lon) },
+                        obsLatDeg = pos.latDeg,
+                        obsLonDeg = pos.lonDeg,
+                        obsAltM = pos.altM,
+                    )
+                }.getOrNull()
             }
         }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(10_000), null)
 
     val sights: StateFlow<List<PeakSight>> =
-        combine(position, settings, favorites, dataSource, horizon) { pos, s, favs, ds, hz ->
+        combine(positionStable, settings, favorites, dataSource, horizon) { pos, s, favs, ds, hz ->
             computeSights(pos, s, favs, ds, hz)
         }
             .flowOn(Dispatchers.Default)
@@ -389,7 +416,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         favorites: List<FavPoint>,
         ds: DataSource,
         horizon: FloatArray?,
-    ): List<PeakSight> {
+    ): List<PeakSight> = runCatching {
         if (pos == null) return emptyList()
         // Pendant la preparation de la base, pas d'etiquettes — l'etat est
         // affiche dans la barre de statut.
@@ -401,14 +428,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 elDeg < Math.toDegrees(HorizonComputer.angleAt(horizon, azDeg).toDouble()) - 0.12
         }
 
-        // Sommets + favoris/waypoints, angles precalcules une fois par position.
+        // Selection ECONOME : proche + plus hauts sommets (au lieu des ~27 000
+        // sommets du rayon complet autour de Pralognan — autonomie).
         val nameLang = settings.nameLanguage
-        val pool = peakSourceOrCreate()
-            .peaksWithin(pos.latDeg, pos.lonDeg, RADIUS_KM)
-            .map { p ->
-                p.toSight(pos, MarkerKind.PEAK, nameLang)
-                    .let { it.copy(occluded = occlusionOf(it.azDeg, it.elDeg)) }
-            } +
+        val cap = DISPLAY_CAPS[settings.labelDensity.coerceIn(0, DISPLAY_CAPS.size - 1)]
+        val candidates = peakSourceOrCreate().peaksForView(
+            latDeg = pos.latDeg,
+            lonDeg = pos.lonDeg,
+            nearRadiusKm = NEAR_KM,
+            farRadiusKm = RADIUS_KM,
+            farLimit = cap,
+        )
+
+        val pool = candidates.map { p ->
+            p.toSight(pos, MarkerKind.PEAK, nameLang)
+                .let { it.copy(occluded = occlusionOf(it.azDeg, it.elDeg)) }
+        } +
             favorites.mapNotNull { fav ->
                 val within = run {
                     val dx = (fav.lonDeg - pos.lonDeg) * 111.32 * Math.cos(Math.toRadians(pos.latDeg))
@@ -420,18 +455,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     .let { it.copy(occluded = occlusionOf(it.azDeg, it.elDeg)) }
             }
 
-        // Selection : tout ce qui est proche + les plus hauts sommets au loin.
-        val cap = DISPLAY_CAPS[settings.labelDensity.coerceIn(0, DISPLAY_CAPS.size - 1)]
-        val near = pool.filter { it.groundDistKm <= NEAR_KM }
-        val important = pool
-            .filter { it.groundDistKm > NEAR_KM }
-            .sortedByDescending { it.peak.eleM }
-            .take(cap)
-
-        return (near + important)
+        return pool
             .distinctBy { it.peak.id }
             .sortedByDescending { it.peak.eleM } // ordre d'importance pour l'affichage
-    }
+    }.getOrElse { emptyList() }
 
     private fun Peak.toSight(
         pos: Position,
@@ -480,7 +507,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setManualPosition(enabled: Boolean, lat: Double, lon: Double, altM: Float) {
         viewModelScope.launch {
-            getApplication<Application>().setManualPosition(enabled, lat, lon, altM)
+            runCatching {
+                getApplication<Application>().setManualPosition(enabled, lat, lon, altM)
+            }
         }
     }
 

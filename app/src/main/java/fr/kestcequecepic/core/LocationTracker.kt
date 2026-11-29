@@ -81,8 +81,8 @@ class LocationTracker(private val context: Context) {
             try {
                 lm.requestLocationUpdates(
                     LocationManager.GPS_PROVIDER,
-                    4_000L,
-                    5f,
+                    8_000L, // autonomie : 8 s suffit largement pour viser des sommets a des km
+                    8f,
                     l,
                     Looper.getMainLooper(),
                 )

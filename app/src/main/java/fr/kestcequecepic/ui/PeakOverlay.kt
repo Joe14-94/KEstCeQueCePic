@@ -274,6 +274,8 @@ fun PeakOverlay(
                 val azHere = centerAz + ((x - w / 2f) / pxPerDeg.toDouble())
                 val el = HorizonComputer.angleAt(hz, azHere).toDouble()
                 val y = h / 2f - (el - centerEl).toFloat() * pxPerDeg
+                // Skia plante sur toute coordonnée non finie — garde-fou.
+                if (!y.isFinite() || !x.isFinite()) break
                 if (!started) {
                     path.moveTo(x, y)
                     started = true
@@ -282,11 +284,13 @@ fun PeakOverlay(
                 }
                 x += step
             }
-            drawPath(
-                path = path,
-                color = Color.White.copy(alpha = 0.30f),
-                style = Stroke(width = 1.2.dp.toPx()),
-            )
+            if (started) {
+                drawPath(
+                    path = path,
+                    color = Color.White.copy(alpha = 0.30f),
+                    style = Stroke(width = 1.2.dp.toPx()),
+                )
+            }
         }
 
         // --- Sommets (positions partagees avec le test de tap) ---

@@ -15,30 +15,64 @@ class BundledPeakSource private constructor(
     private val db: SQLiteDatabase,
 ) : PeakSource {
 
-    override fun peaksWithin(latDeg: Double, lonDeg: Double, radiusKm: Double): List<Peak> {
-        // Prefiltre par boite englobante via l'index, puis filtre de distance precise.
+    override fun peaksForView(
+        latDeg: Double,
+        lonDeg: Double,
+        nearRadiusKm: Double,
+        farRadiusKm: Double,
+        farLimit: Int,
+    ): List<Peak> {
+        // Autonomie : deux requetes ciblées au lieu d'un balayage complet
+        // du rayon 300 km (~27 000 sommets autour de Pralognan).
+        val near = queryBox(latDeg, lonDeg, nearRadiusKm, refine = true, limit = 0)
+        val far = queryBox(latDeg, lonDeg, farRadiusKm, refine = false, limit = farLimit)
+        return (near + far).distinctBy { it.id }
+    }
+
+    private fun queryBox(
+        latDeg: Double,
+        lonDeg: Double,
+        radiusKm: Double,
+        refine: Boolean,
+        limit: Int,
+    ): List<Peak> {
         val dLat = radiusKm / 111.32
-        val dLon = radiusKm / (111.32 * cos(Math.toRadians(latDeg)).coerceAtLeast(0.01))
-        val cosLat = cos(Math.toRadians(latDeg))
-
-        val cursor = db.rawQuery(
-            "SELECT id, name, name_fr, lat, lon, ele FROM peaks " +
-                "WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?",
-            arrayOf(
-                (latDeg - dLat), (latDeg + dLat),
-                (lonDeg - dLon), (lonDeg + dLon),
-            ).map { it.toString() }.toTypedArray(),
+        val cosLat = cos(Math.toRadians(latDeg)).coerceAtLeast(0.01)
+        val dLon = radiusKm / (111.32 * cosLat)
+        val sql = buildString {
+            append("SELECT id, name, name_fr, lat, lon, ele FROM peaks ")
+            append("WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? ")
+            if (limit > 0) {
+                append("AND ele IS NOT NULL ORDER BY ele DESC LIMIT ?")
+            }
+        }
+        val args = mutableListOf(
+            (latDeg - dLat).toString(),
+            (latDeg + dLat).toString(),
+            (lonDeg - dLon).toString(),
+            (lonDeg + dLon).toString(),
         )
+        if (limit > 0) {
+            args.add(limit.toString())
+        }
 
-        val result = ArrayList<Peak>(256)
-        cursor.use {
-            while (it.moveToNext()) {
-                val lat = it.getDouble(2)
-                val lon = it.getDouble(3)
-                val dx = (lon - lonDeg) * 111.32 * cosLat
-                val dy = (lat - latDeg) * 111.32
-                if (dx * dx + dy * dy > radiusKm * radiusKm) continue
-                result.add(readPeak(it))
+        val result = ArrayList<Peak>(if (limit > 0) limit else 256)
+        runCatching {
+            val cursor = db.rawQuery(sql, args.toTypedArray())
+            cursor.use {
+                while (it.moveToNext()) {
+                    // Indices CORRECTS : 0=id, 1=name, 2=name_fr, 3=lat, 4=lon, 5=ele.
+                    // (Le bug v0.2.0-v0.3.1 : lat/lon lus en 2/3 = name_fr/lat ->
+                    // SQLiteException au premier nom non numerique.)
+                    val lat = it.getDouble(3)
+                    val lon = it.getDouble(4)
+                    if (refine) {
+                        val dx = (lon - lonDeg) * 111.32 * cosLat
+                        val dy = (lat - latDeg) * 111.32
+                        if (dx * dx + dy * dy > radiusKm * radiusKm) continue
+                    }
+                    result.add(readPeak(it))
+                }
             }
         }
         return result

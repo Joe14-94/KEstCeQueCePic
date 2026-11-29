@@ -25,6 +25,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +62,12 @@ fun PeakListScreen(
 
     var query by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<List<PeakSight>?>(null) }
+
+    // Capteurs actifs uniquement ici (fleches de direction) — pas ailleurs.
+    DisposableEffect(Unit) {
+        vm.startOrientation()
+        onDispose { vm.stopOrientation() }
+    }
 
     LaunchedEffect(query) {
         results = if (query.isBlank()) null else vm.searchSights(query)

@@ -8,6 +8,7 @@ import android.hardware.SensorManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlin.math.abs
 
 /**
  * Altitude barometrique : suit les variations de pression avec une precision
@@ -33,6 +34,7 @@ class BaroAltitude(context: Context) {
     private var anchorPressure = 0.0 // hPa au moment de l'ancre GPS
     private var anchorAltM = 0.0
     private var lastPressure = 0.0
+    private var lastEmitMs = 0L
 
     private val listener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
@@ -43,11 +45,24 @@ class BaroAltitude(context: Context) {
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
     }
 
-    private fun publish() {
+    private fun publish(force: Boolean = false) {
         if (lastPressure <= 0.0 || anchorPressure <= 0.0) {
             _altitudeM.value = null
             return
         }
+        // Autonomie : le barometre produit ~5 evenements/s ; on n'emet
+        // qu'a 1 Hz maximum ET seulement si l'altitude a reellement bouge
+        // de plus de 1 m (le bruit de mesure reste silencieux).
+        val now = System.currentTimeMillis()
+        if (!force) {
+            if (now - lastEmitMs < 1_000) return
+            val last = _altitudeM.value
+            if (last != null) {
+                val candidate = anchoredAltitudeM(anchorPressure, anchorAltM, lastPressure)
+                if (abs(candidate - last) < 1.0) return
+            }
+        }
+        lastEmitMs = now
         _altitudeM.value = anchoredAltitudeM(anchorPressure, anchorAltM, lastPressure)
     }
 
@@ -56,7 +71,7 @@ class BaroAltitude(context: Context) {
         if (altM > 1.0 && lastPressure > 0.0) {
             anchorAltM = altM
             anchorPressure = lastPressure
-            publish()
+            publish(force = true)
         }
     }
 

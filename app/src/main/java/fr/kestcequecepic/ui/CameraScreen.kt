@@ -156,6 +156,12 @@ fun CameraScreen(
         configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     // Reglages ecran : garder allume + luminosite max (restaures en sortie).
+    DisposableEffect(Unit) {
+        // Capteurs actifs UNIQUEMENT sur la vue camera (autonomie).
+        vm.startOrientation()
+        onDispose { vm.stopOrientation() }
+    }
+
     DisposableEffect(settings.keepScreenOn, settings.maxBrightness) {
         val window = (context as? Activity)?.window
         val oldBrightness = window?.attributes?.screenBrightness
@@ -293,8 +299,11 @@ fun CameraScreen(
             CameraPreview(
                 onReady = { control, fovPortrait, fovLandscape, capture ->
                     cameraControl = control
-                    baseFovPortraitDeg = fovPortrait
-                    baseFovLandscapeDeg = fovLandscape
+                    // Garde-fou : un capteur qui declarerait une taille nulle
+                    // produirait un FOV invalide -> px/degre infinis -> crash
+                    // du rendu. On borne physiquement.
+                    baseFovPortraitDeg = fovPortrait.coerceIn(15.0, 120.0)
+                    baseFovLandscapeDeg = fovLandscape.coerceIn(15.0, 120.0)
                     imageCapture = capture
                 },
             )
@@ -415,6 +424,15 @@ private fun CameraPreview(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val previewView = remember { PreviewView(context) }
+    var boundProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+
+    // AUTONOMIE : la camera se detache quand on quitte cet ecran — sinon
+    // le capteur photo et le flux preview restent actifs sur Réglages/À propos.
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { boundProvider?.unbindAll() }
+        }
+    }
 
     AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
 
@@ -424,6 +442,7 @@ private fun CameraPreview(
             {
                 runCatching {
                     val provider = providerFuture.get()
+                    boundProvider = provider
                     val preview = Preview.Builder()
                         .build()
                         .also { it.setSurfaceProvider(previewView.surfaceProvider) }

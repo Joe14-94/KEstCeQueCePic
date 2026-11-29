@@ -44,7 +44,19 @@ data class PeakSight(
  * M1 : implementation SQLite sur la base europeenne embarquee.
  */
 interface PeakSource {
-    fun peaksWithin(latDeg: Double, lonDeg: Double, radiusKm: Double): List<Peak>
+    /**
+     * Selection ECONOME pour la vue : tout ce qui est proche (prio affichage)
+     * + les farLimit plus hauts sommets dans le rayon lointain.
+     * Rationale : autour de Pralognan, le rayon de 300 km contient ~27 000
+     * sommets — nul besoin de calculer la geodesie pour tous.
+     */
+    fun peaksForView(
+        latDeg: Double,
+        lonDeg: Double,
+        nearRadiusKm: Double,
+        farRadiusKm: Double,
+        farLimit: Int,
+    ): List<Peak>
 
     /** Recherche par préfixe de nom NORMALISÉ (voir normalizeName). */
     fun searchByName(normalizedPrefix: String, limit: Int): List<Peak>

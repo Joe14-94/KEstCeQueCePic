@@ -9,6 +9,7 @@ import android.view.Surface
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlin.math.abs
 import kotlin.math.sqrt
 
 /** Angles d'orientation du telephone en degres. */
@@ -61,6 +62,14 @@ class DeviceOrientation(context: Context) {
     private var lastAcceptNs = 0L
     private var lastMagEmitMs = 0L
 
+    // Autonomie : bande morte d'emission — quand le telephone ne bouge
+    // vraiment pas, on n'emet RIEN (plus de recompositions a 30 Hz pour
+    // des variations invisibles du bruit capteur).
+    private var emittedAz = 0.0
+    private var emittedPitch = 0.0
+    private var emittedRoll = 0.0
+    private var hasEmitted = false
+
     /** Rotation d'ecran courante (Surface.ROTATION_0/90/180/270). */
     @Volatile
     private var displayRotation = Surface.ROTATION_0
@@ -105,7 +114,19 @@ class DeviceOrientation(context: Context) {
             lastPitch += SMOOTH * (pitch - lastPitch)
             lastRoll += SMOOTH * (roll - lastRoll)
 
-            _angles.value = OrientationAngles(lastAz, lastPitch, lastRoll)
+            // Bande morte : n'emet que si le mouvement depasse le seuil
+            // sous-pixel (~0,04 deg < 1 px d'ecran).
+            val moved = !hasEmitted ||
+                abs(wrap180(lastAz - emittedAz)) > AZ_DEADBAND_DEG ||
+                abs(lastPitch - emittedPitch) > ANGLE_DEADBAND_DEG ||
+                abs(lastRoll - emittedRoll) > ROLL_DEADBAND_DEG
+            if (moved) {
+                hasEmitted = true
+                emittedAz = lastAz
+                emittedPitch = lastPitch
+                emittedRoll = lastRoll
+                _angles.value = OrientationAngles(lastAz, lastPitch, lastRoll)
+            }
         }
 
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -114,7 +135,7 @@ class DeviceOrientation(context: Context) {
     private val magneticListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
             val now = System.currentTimeMillis()
-            if (now - lastMagEmitMs < 500) return
+            if (now - lastMagEmitMs < 2_000) return // autonomie : 0,5 Hz suffit
             lastMagEmitMs = now
             val v = event.values
             _magFieldMicroT.value = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
@@ -140,5 +161,8 @@ class DeviceOrientation(context: Context) {
     companion object {
         private const val SMOOTH = 0.25
         private const val MIN_EVENT_INTERVAL_NS = 33_000_000L // ~30 Hz
+        private const val AZ_DEADBAND_DEG = 0.04
+        private const val ANGLE_DEADBAND_DEG = 0.04
+        private const val ROLL_DEADBAND_DEG = 0.2
     }
 }
