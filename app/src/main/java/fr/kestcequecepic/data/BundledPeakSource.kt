@@ -15,6 +15,28 @@ class BundledPeakSource private constructor(
     private val db: SQLiteDatabase,
 ) : PeakSource {
 
+    /**
+     * Vrai si la base embarquée a la colonne `kind` (schéma v2, avec cols).
+     * Une base v1 (sommets seuls) reste lisible : le SELECT s'adapte.
+     */
+    private val hasKindColumn: Boolean by lazy {
+        runCatching {
+            db.rawQuery("PRAGMA table_info(peaks)", emptyArray()).use { c ->
+                while (c.moveToNext()) {
+                    if (c.getString(1) == "kind") return@lazy true
+                }
+                false
+            }
+        }.getOrDefault(false)
+    }
+
+    private val selectCols: String
+        get() = if (hasKindColumn) {
+            "id, name, name_fr, lat, lon, ele, kind"
+        } else {
+            "id, name, name_fr, lat, lon, ele, 'peak'"
+        }
+
     override fun peaksForView(
         latDeg: Double,
         lonDeg: Double,
@@ -40,7 +62,7 @@ class BundledPeakSource private constructor(
         val cosLat = cos(Math.toRadians(latDeg)).coerceAtLeast(0.01)
         val dLon = radiusKm / (111.32 * cosLat)
         val sql = buildString {
-            append("SELECT id, name, name_fr, lat, lon, ele, kind FROM peaks ")
+            append("SELECT $selectCols FROM peaks ")
             append("WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? ")
             if (limit > 0) {
                 append("AND ele IS NOT NULL ORDER BY ele DESC LIMIT ?")
@@ -62,8 +84,6 @@ class BundledPeakSource private constructor(
             cursor.use {
                 while (it.moveToNext()) {
                     // Indices : 0=id, 1=name, 2=name_fr, 3=lat, 4=lon, 5=ele, 6=kind.
-                    // (Le bug v0.2.0-v0.3.1 : lat/lon lus en 2/3 = name_fr/lat ->
-                    // SQLiteException au premier nom non numerique.)
                     val lat = it.getDouble(3)
                     val lon = it.getDouble(4)
                     if (refine) {
@@ -74,6 +94,8 @@ class BundledPeakSource private constructor(
                     result.add(readPeak(it))
                 }
             }
+        }.onFailure { e ->
+            android.util.Log.e("KEstCeQueCePic.DB", "queryBox echoue: ${e.message}", e)
         }
         return result
     }
@@ -99,7 +121,7 @@ class BundledPeakSource private constructor(
 
     private fun rawQueryIndexed(column: String, pattern: String, limit: Int): List<Peak> {
         val cursor = db.rawQuery(
-            "SELECT id, name, name_fr, lat, lon, ele, kind FROM peaks " +
+            "SELECT $selectCols FROM peaks " +
                 "WHERE $column LIKE ? ESCAPE '\\' LIMIT ?",
             arrayOf(pattern, limit.toString()),
         )

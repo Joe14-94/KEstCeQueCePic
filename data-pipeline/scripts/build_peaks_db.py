@@ -117,6 +117,7 @@ def main():
             print(f"  {i}/{len(files)} tuiles, {total} lignes", flush=True)
 
     con.commit()
+    con.execute("PRAGMA user_version=2")  # schéma v2 : colonne kind (peak/saddle)
     con.execute("VACUUM")
     con.commit()
 

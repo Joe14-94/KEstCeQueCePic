@@ -133,13 +133,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Copie de la base embarquee des le demarrage (pas a la premiere apparition
         // des etiquettes) : l'attente est signalee via dataSource.
         if (dataSource.value == DataSource.PREPARING_EUROPE) {
+            android.util.Log.e("KEstCeQueCePic.DB", "PREPARING_EUROPE bloque: la copie de la base a echoue ou n'est pas finie")
             viewModelScope.launch(Dispatchers.IO) {
                 runCatching { BundledPeakSource.open(getApplication()) }
                     .onSuccess { source ->
                         peakSource = source
                         dataSource.value = DataSource.EUROPE
+                        android.util.Log.e("KEstCeQueCePic.DB", "base EUROPE ouverte OK")
                     }
-                    .onFailure {
+                    .onFailure { e ->
+                        android.util.Log.e("KEstCeQueCePic.DB", "ouverture base ECHEC: ${e.message}", e)
                         peakSource = DemoPeaksSource
                         dataSource.value = DataSource.DEMO
                     }
@@ -640,7 +643,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return pool
             .distinctBy { it.peak.id }
             .sortedByDescending { it.peak.eleM } // ordre d'importance pour l'affichage
-    }.getOrElse { emptyList() }
+    }.getOrElse { e ->
+        android.util.Log.e("KEstCeQueCePic.SIGHTS", "computeSights echoue: ${e.message}", e)
+        emptyList()
+    }
 
     private fun Peak.toSight(
         pos: Position,

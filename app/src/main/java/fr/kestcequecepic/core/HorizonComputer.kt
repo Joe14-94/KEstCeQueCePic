@@ -36,6 +36,7 @@ object HorizonComputer {
 
     /**
      * @param sampler (lat, lon) -> altitude terrain en mètres (double, interpolable)
+     * @param dMaxM portée max des rayons (m)
      * @return angle d'horizon en radians pour AZ_COUNT azimuts (pas de 0,5°).
      */
     fun compute(
@@ -43,6 +44,7 @@ object HorizonComputer {
         obsLatDeg: Double,
         obsLonDeg: Double,
         obsAltM: Double,
+        dMaxM: Double = D_MAX,
     ): FloatArray {
         val horizon = FloatArray(AZ_COUNT)
         val latRad = Math.toRadians(obsLatDeg)
@@ -56,7 +58,7 @@ object HorizonComputer {
 
             var best = BEST_INIT
             var d = D_START
-            while (d <= D_MAX) {
+            while (d <= dMaxM) {
                 val delta = d / EARTH_R
                 val cosDelta = cos(delta)
                 val sinDelta = sinr(delta)
@@ -117,5 +119,70 @@ object HorizonComputer {
     fun apparentElevationRad(hTarget: Double, hObserver: Double, distM: Double): Double {
         val drop = distM * distM / (2.0 * R_EFF)
         return atan2(hTarget - hObserver - drop, distM)
+    }
+
+    /**
+     * Profils d'horizon MULTI-COUCHES : une seule passe de rayons, max cumulé
+     * par couche de portée. `layerDMaxM` trié croissant (ex. 5, 20, 80, 300 km).
+     * @return un profil (radians par azimut) par couche, même ordre.
+     *
+     * Rendu en couches du relief : chaque couche = la crête visible à sa
+     * portée → donne du VOLUME (perspective réelle) au lieu d'une ligne plate.
+     */
+    fun computeLayered(
+        sampler: (Double, Double) -> Double,
+        obsLatDeg: Double,
+        obsLonDeg: Double,
+        obsAltM: Double,
+        layerDMaxM: DoubleArray,
+    ): List<FloatArray> {
+        require(layerDMaxM.isNotEmpty() && layerDMaxM.all { it > D_START })
+        val nLayers = layerDMaxM.size
+        val layers = List(nLayers) { FloatArray(AZ_COUNT) { BEST_INIT.toFloat() } }
+        val latRad = Math.toRadians(obsLatDeg)
+        val sinLat = sinr(latRad)
+        val cosLat = cos(latRad)
+
+        for (i in 0 until AZ_COUNT) {
+            val azRad = Math.toRadians(i * AZ_STEP_DEG)
+            val sinAz = sinr(azRad)
+            val cosAz = cos(azRad)
+            val best = DoubleArray(nLayers) { BEST_INIT }
+            var d = D_START
+            val dMaxAll = layerDMaxM.last()
+            while (d <= dMaxAll) {
+                val delta = d / EARTH_R
+                val sinLat2 = sinLat * cos(delta) + cosLat * sin(delta) * cosAz
+                val lat2 = Math.toDegrees(asin(sinLat2))
+                val lon2 = obsLonDeg + Math.toDegrees(
+                    atan2(sinAz * sin(delta) * cosLat, cos(delta) - sinLat * sinLat2),
+                )
+                val h = sampler(lat2, lon2)
+                val drop = d * d / (2.0 * R_EFF)
+                val angle = atan2(h - obsAltM - drop, d)
+                for (c in 0 until nLayers) {
+                    if (d <= layerDMaxM[c] && angle > best[c]) best[c] = angle
+                }
+                d *= D_GROWTH
+            }
+            for (c in 0 until nLayers) layers[c][i] = best[c].toFloat()
+        }
+
+        // Lissage identique à compute()
+        return layers.map { horizon ->
+            if (SMOOTH_RADIUS > 0) {
+                val smoothed = FloatArray(AZ_COUNT)
+                for (i in 0 until AZ_COUNT) {
+                    var sum = 0f
+                    for (k in -SMOOTH_RADIUS..SMOOTH_RADIUS) {
+                        sum += horizon[(i + k + AZ_COUNT) % AZ_COUNT]
+                    }
+                    smoothed[i] = sum / (2 * SMOOTH_RADIUS + 1)
+                }
+                smoothed
+            } else {
+                horizon
+            }
+        }
     }
 }

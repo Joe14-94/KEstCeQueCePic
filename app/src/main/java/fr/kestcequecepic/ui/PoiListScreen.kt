@@ -20,6 +20,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -53,7 +54,7 @@ import fr.kestcequecepic.data.FavPoint
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PoiListScreen(vm: AppViewModel, onBack: () -> Unit) {
+fun PoiListScreen(vm: AppViewModel, onBack: () -> Unit, onGoCamera: () -> Unit) {
     val context = LocalContext.current
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val position by vm.position.collectAsStateWithLifecycle()
@@ -129,6 +130,10 @@ fun PoiListScreen(vm: AppViewModel, onBack: () -> Unit) {
                             cameraAzDeg = cameraAz,
                             position = position,
                             onDelete = { vm.removePoint(fav.id) },
+                            onSetPosition = {
+                                vm.setManualPosition(true, fav.latDeg, fav.lonDeg, fav.eleM.toFloat())
+                                onGoCamera()
+                            },
                         )
                     }
                 }
@@ -150,6 +155,7 @@ private fun PoiRow(
     cameraAzDeg: Double?,
     position: fr.kestcequecepic.core.Position?,
     onDelete: () -> Unit,
+    onSetPosition: () -> Unit,
 ) {
     Row(
         Modifier
@@ -190,6 +196,14 @@ private fun PoiRow(
                 Icons.Filled.Delete,
                 contentDescription = "Supprimer",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        // Raccourci direct : active la position manuelle à ce POI.
+        IconButton(onClick = onSetPosition) {
+            Icon(
+                Icons.Filled.MyLocation,
+                contentDescription = "S'y positionner (position manuelle)",
+                tint = Color(0xFF6EC1FF),
             )
         }
     }

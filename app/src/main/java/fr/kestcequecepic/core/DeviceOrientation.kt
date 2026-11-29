@@ -103,6 +103,10 @@ class DeviceOrientation(context: Context) {
         private val remapped = FloatArray(9)
         private val orientation = FloatArray(3)
 
+        // Filtre médian sur l'azimut (anti-pics du magnétomètre en intérieur,
+        // retour terrain : « la boussole se déplace alors que le téléphone est fixe »).
+        private val azWindow = ArrayDeque<Double>(MEDIAN_WINDOW)
+
         override fun onSensorChanged(event: SensorEvent) {
             // Throttle : event.timestamp est BUGGÉ sur certains appareils ;
             // on utilise l'horloge systeme. En mode eco, on saute 4 events/5.
@@ -129,15 +133,24 @@ class DeviceOrientation(context: Context) {
             val pitch = Math.toDegrees(orientation[1].toDouble())
             val roll = Math.toDegrees(orientation[2].toDouble())
 
+            // Filtre médian sur l'azimut (les pics isolés sont écartés).
+            azWindow.addLast(az)
+            if (azWindow.size > MEDIAN_WINDOW) azWindow.removeFirst()
+            val azF = if (azWindow.size >= 3) {
+                azWindow.sorted()[azWindow.size / 2]
+            } else {
+                az
+            }
+
             // Lissage exponentiel (anti-tremblement), avec rebouclage de l'azimut.
-            lastAz += SMOOTH * wrap180(az - lastAz)
+            lastAz += SMOOTH * wrap180(azF - lastAz)
             lastPitch += SMOOTH * (pitch - lastPitch)
             lastRoll += SMOOTH * (roll - lastRoll)
             eventCount++
             lastEventAtMs = System.currentTimeMillis()
 
-            // Bande morte : n'emet que si le mouvement depasse le seuil
-            // sous-pixel (~0,04 deg < 1 px d'ecran).
+            // Bande morte élargie : sous 0,15° on n'émet rien (le bruit du
+            // magnétomètre en intérieur faisait « dériver » la boussole fixe).
             val moved = !hasEmitted ||
                 abs(wrap180(lastAz - emittedAz)) > AZ_DEADBAND_DEG ||
                 abs(lastPitch - emittedPitch) > ANGLE_DEADBAND_DEG ||
@@ -195,10 +208,11 @@ class DeviceOrientation(context: Context) {
     }
 
     companion object {
-        private const val SMOOTH = 0.25
+        private const val SMOOTH = 0.12 // lissage fort (0.25 = trop réactif au bruit)
         private const val MIN_EVENT_INTERVAL_NS = 33_000_000L // ~30 Hz
-        private const val AZ_DEADBAND_DEG = 0.04
-        private const val ANGLE_DEADBAND_DEG = 0.04
-        private const val ROLL_DEADBAND_DEG = 0.2
+        private const val MEDIAN_WINDOW = 5
+        private const val AZ_DEADBAND_DEG = 0.15
+        private const val ANGLE_DEADBAND_DEG = 0.15
+        private const val ROLL_DEADBAND_DEG = 0.3
     }
 }

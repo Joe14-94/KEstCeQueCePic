@@ -72,7 +72,11 @@ fun KApp() {
                     screen = Screen.Camera
                 },
             )
-            Screen.PoiList -> PoiListScreen(vm = vm, onBack = { screen = Screen.PeakList })
+            Screen.PoiList -> PoiListScreen(
+                vm = vm,
+                onBack = { screen = Screen.PeakList },
+                onGoCamera = { screen = Screen.Camera },
+            )
             Screen.ManualPosition -> ManualPositionScreen(
                 vm = vm,
                 onBack = { screen = Screen.Camera },
