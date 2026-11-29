@@ -153,6 +153,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Vrai si le nord est magnetique (vecteur de rotation complet). */
     val hasAbsoluteNorth: Boolean = orientationSensor.hasAbsoluteNorth
 
+    /**
+     * Vrai si le système REFUSE l'activation du capteur d'orientation
+     * (tuile « Capteurs désactivés », économiseur agressif) — l'app l'affiche
+     * clairement au lieu d'une boussole figée sans explication.
+     */
+    val compassBlocked: Boolean
+        get() = orientationSensor.hasOrientationSensor &&
+            !orientationSensor.rotationRegistrationOk
+
     /** Signale la rotation d'ecran au capteur (mode paysage : axes remappes). */
     fun onDisplayRotationChanged(screenRotation: Int) =
         orientationSensor.onDisplayRotationChanged(screenRotation)

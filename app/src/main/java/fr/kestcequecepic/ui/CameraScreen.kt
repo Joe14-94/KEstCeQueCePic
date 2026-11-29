@@ -323,6 +323,7 @@ fun CameraScreen(
             dataSource = dataSource,
             hasOrientationSensor = vm.hasOrientationSensor,
             hasAbsoluteNorth = vm.hasAbsoluteNorth,
+            compassBlocked = vm.compassBlocked,
             cameraAzDeg = if (position != null) trueAzimuth else null,
             isLandscape = isLandscape,
             onManualPosition = onManualPosition,
@@ -501,6 +502,7 @@ private fun StatusOverlay(
     dataSource: DataSource,
     hasOrientationSensor: Boolean,
     hasAbsoluteNorth: Boolean,
+    compassBlocked: Boolean,
     cameraAzDeg: Double?,
     isLandscape: Boolean,
     onManualPosition: () -> Unit,
@@ -558,6 +560,13 @@ private fun StatusOverlay(
                     val notices = buildList {
                         if (dataSource == DataSource.PREPARING_EUROPE) {
                             add("préparation des sommets d'Europe…")
+                        }
+                        if (compassBlocked) {
+                            add(
+                                "BOUSSOLE BLOQUÉE PAR LE SYSTÈME — vérifiez la tuile " +
+                                    "« Capteurs désactivés » et l'économiseur de batterie, " +
+                                    "puis rouvrez cet écran",
+                            )
                         }
                         if (compassDisturbed) {
                             add("boussole perturbée")

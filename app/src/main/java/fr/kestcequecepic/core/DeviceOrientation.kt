@@ -74,6 +74,25 @@ class DeviceOrientation(context: Context) {
     val actualSensorType: Int?
         get() = sensor?.type
 
+    /**
+     * Vrai si le système a REFUSÉ l'activation du capteur d'orientation
+     * (tuile Pixel « Capteurs désactivés », économiseur de batterie agressif...).
+     * AVANT v0.4.2, cet échec était silencieux : boussole figée sans explication.
+     */
+    @Volatile
+    var rotationRegistrationOk = false
+        private set
+
+    fun start() {
+        rotationRegistrationOk =
+            sensor?.let {
+                sensorManager.registerListener(listener, it, SensorManager.SENSOR_DELAY_GAME)
+            } ?: false
+        magSensor?.let {
+            sensorManager.registerListener(magneticListener, it, SensorManager.SENSOR_DELAY_UI)
+        }
+    }
+
     // Autonomie : bande morte d'emission — quand le telephone ne bouge
     // vraiment pas, on n'emet RIEN (plus de recompositions a 30 Hz pour
     // des variations invisibles du bruit capteur).
@@ -159,15 +178,6 @@ class DeviceOrientation(context: Context) {
         }
 
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
-    }
-
-    fun start() {
-        sensor?.let {
-            sensorManager.registerListener(listener, it, SensorManager.SENSOR_DELAY_GAME)
-        }
-        magSensor?.let {
-            sensorManager.registerListener(magneticListener, it, SensorManager.SENSOR_DELAY_UI)
-        }
     }
 
     fun stop() {

@@ -29,6 +29,20 @@ object Changelog {
 
     val versions: List<AppVersion> = listOf(
         AppVersion(
+            versionCode = 10,
+            versionName = "0.4.2",
+            date = "29 nov. 2026",
+            headline = "Boussole bloquée : l'app vous le dit maintenant",
+            improvements = listOf(
+                "Diagnostic établi sur appareil réel (Pixel 10 Pro) : le système peut " +
+                    "REFUSER l'activation des capteurs de mouvement (tuile « Capteurs " +
+                    "désactivés », économiseur de batterie agressif) — la boussole " +
+                    "restait figée sans explication",
+                "L'app détecte ce refus et l'affiche clairement dans la barre d'état, " +
+                    "avec la marche à suivre",
+            ),
+        ),
+        AppVersion(
             versionCode = 9,
             versionName = "0.4.1",
             date = "29 nov. 2026",
