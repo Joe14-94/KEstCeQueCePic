@@ -261,17 +261,21 @@ object OverlayBitmapRenderer {
             val subW = subPaint.measureText(sub)
             val boxW = max(nameW, subW)
             val boxH = namePaint.fontSpacing + subPaint.fontSpacing
-            val stemTop = py - m.stemLenPx
-            val topLeftX = px + m.labelGapPx
-            val topLeftY = stemTop - boxH
-            val box = RectF(topLeftX, topLeftY, topLeftX + boxW, topLeftY + boxH)
-            if (occupied.any { box.intersects(it.left, it.top, it.right, it.bottom) }) continue
-            occupied.add(box)
+            val spot = LabelPlacement.place(
+                px, py, boxW, boxH,
+                isSaddle = sight.peak.kind == fr.kestcequecepic.data.PeakKind.SADDLE,
+                stemLenPx = m.stemLenPx,
+                labelGapPx = m.labelGapPx,
+            ) { l, t, r, bt -> occupied.none { it.intersects(l, t, r, bt) } } ?: continue
+            val topLeftX = spot.left
+            val topLeftY = spot.top
+            occupied.add(RectF(topLeftX, topLeftY, topLeftX + boxW, topLeftY + boxH))
 
             val (stemArgb, dotArgb) = markerColors(sight)
             linePaint.color = stemArgb.toInt()
             linePaint.strokeWidth = w / 600f
-            canvas.drawLine(px, py - m.stemStartGapPx, px, stemTop, linePaint)
+            val stemStart = py + if (spot.below) m.stemStartGapPx else -m.stemStartGapPx
+            canvas.drawLine(px, stemStart, px, spot.stemEndY, linePaint)
             val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dotArgb.toInt() }
             canvas.drawCircle(px, py, m.dotRadiusPx * 1.4f, dotPaint)
 

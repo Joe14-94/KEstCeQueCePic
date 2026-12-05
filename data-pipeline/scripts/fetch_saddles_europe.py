@@ -6,6 +6,7 @@ Sortie : data-pipeline/raw/europe_tiles_saddle/*.json
 import json
 import pathlib
 import queue
+import re
 import threading
 import time
 import urllib.parse
@@ -13,7 +14,7 @@ import urllib.request
 
 EUROPE = (34.0, -31.0, 72.0, 45.0)
 TILE = (3.0, 6.0)
-MAX_DEPTH = 2
+MAX_DEPTH = 3
 SLEEP_BETWEEN = 1.0
 CLIENT_TIMEOUT = 90
 SERVER_TIMEOUT = 90
@@ -24,14 +25,34 @@ ENDPOINTS = [
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
     "https://overpass-api.de/api/interpreter",
-    "https://overpass.osm.jp/api/interpreter",
-    "https://overpass.osm.ch/api/interpreter",
     "https://overpass.private.coffee/api/interpreter",
     "https://overpass.openstreetmap.fr/api/interpreter",
 ]
 
 RAW = pathlib.Path(r"C:\Users\Lui\KEstCeQueCePic\data-pipeline\raw\europe_tiles_saddle")
 RAW.mkdir(parents=True, exist_ok=True)
+
+
+class TooBig(Exception):
+    """Réponse Overpass inutilisable bien que HTTP 200 : erreur serveur
+    (mémoire / délai, données vides ou TRONQUÉES) ou miroir RÉGIONAL. Ne
+    jamais l'enregistrer comme un succès (audit déc. 2026 : 72 tuiles vides
+    ou partielles, dont tous les sentiers autour de Pralognan)."""
+
+
+def overpass_error(payload):
+    """Motif de rejet d'une réponse Overpass, ou None si elle est exploitable."""
+    head = payload[:600].decode("utf-8", "replace")
+    tail = payload[-600:].decode("utf-8", "replace")
+    if '"remark"' in tail and ("runtime error" in tail or "timed out" in tail or "out of memory" in tail):
+        return tail[tail.index('"remark"'):].strip()[:160]
+    # Un miroir mondial date sa base (« 2026-11-29T20:12:20Z ») ; un miroir
+    # régional (overpass.osm.ch = Suisse seule) renvoie un simple compteur.
+    m = re.search(r'"timestamp_osm_base"\s*:\s*"([^"]*)"', head)
+    if not m or not re.match(r"\d{4}-\d{2}-\d{2}T", m.group(1)):
+        return f"base OSM non mondiale (timestamp_osm_base={m.group(1) if m else None!r})"
+    return None
+
 
 _lock = threading.Lock()
 _stats = {"ok": 0, "cols": 0, "failed": []}
@@ -82,8 +103,16 @@ def fetch_tile(bbox, rotation):
         try:
             with urllib.request.urlopen(req, timeout=CLIENT_TIMEOUT) as resp:
                 payload = resp.read()
+            err = overpass_error(payload)
+            if err and err.startswith('"remark"'):
+                raise TooBig(err)  # requête trop lourde : subdiviser
+            if err:
+                # Miroir régional ou page d'erreur HTML : essayer le miroir suivant.
+                raise ValueError(err)
             elements = json.loads(payload).get("elements", [])
             return payload, len(elements)
+        except TooBig:
+            raise  # même réponse sur tous les miroirs : subdiviser
         except Exception as exc:
             last_err = exc
             log(f"    echec {endpoint} -> {exc!r}")
@@ -106,8 +135,8 @@ def process(bbox, depth, rotation, prefix):
         try:
             payload, count = fetch_tile(bbox, rotation)
             break
-        except RuntimeError as exc:
-            if attempt >= RETRIES_BEFORE_SPLIT:
+        except (RuntimeError, TooBig) as exc:
+            if isinstance(exc, TooBig) or attempt >= RETRIES_BEFORE_SPLIT:
                 log(f"    ECHEC -> subdivision ({exc})")
                 if depth >= MAX_DEPTH:
                     path.with_suffix(".failed").touch()

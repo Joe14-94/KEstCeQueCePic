@@ -25,8 +25,8 @@ android {
         applicationId = "fr.kestcequecepic"
         minSdk = 26
         targetSdk = 36
-        versionCode = 21
-        versionName = "0.7.0"
+        versionCode = 22
+        versionName = "0.7.1"
     }
 
     signingConfigs {

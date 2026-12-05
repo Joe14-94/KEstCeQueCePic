@@ -1,7 +1,7 @@
 """M3 : construit la base des sentiers embarquée depuis les ways bruts.
 
 Filtrage (sinon plusieurs Go) : on ne garde que les ways dont au moins un
-nœud est à moins de NEAR_M d'un repère nommé (sommet/col de peaks_europe.db).
+nœud est à moins de NEAR_M (150 m) d'un repère nommé (sommet/col de peaks_europe.db).
 Décimation des polylignes (~1 point / 40 m, max 250 points/way).
 Encodage geom : deltas int32 en 1e-7 deg, encodés varint -> BLOB compact.
 
@@ -21,10 +21,24 @@ PEAKS_DB = pathlib.Path(r"C:\Users\Lui\KEstCeQueCePic\app\src\main\assets\peaks_
 OUT = pathlib.Path(r"C:\Users\Lui\KEstCeQueCePic\data-pipeline\out\trails_europe.db")
 ASSETS = pathlib.Path(r"C:\Users\Lui\KEstCeQueCePic\app\src\main\assets")
 
-NEAR_M = 200.0          # un way est gardé si un nœud est à moins de 200 m d'un repère
+NEAR_M = 150.0          # un way est gardé si un nœud est à moins de 150 m d'un repère (200 m dépassait 120 Mo)
 CELL_DEG = 0.02         # grille spatiale des repères (~2 km)
 DECIMATE_M = 40.0       # un point gardé tous les ~40 m
 MAX_POINTS = 250
+
+
+
+def tile_problem(data):
+    """Tuile Overpass inexploitable : erreur serveur ou miroir régional (sans
+    date de base OSM). Ces tuiles « vides mais valides » ont créé les trous
+    de données (Alpes orientales, sentiers de la Vanoise...)."""
+    remark = data.get("remark") or ""
+    if "runtime error" in remark or "timed out" in remark or "out of memory" in remark:
+        return remark[:120]
+    ts = str((data.get("osm3s") or {}).get("timestamp_osm_base", ""))
+    if not (len(ts) > 10 and ts[4] == "-" and ts[10] == "T"):
+        return f"base OSM non mondiale (timestamp_osm_base={ts!r})"
+    return None
 
 
 def load_peaks():
@@ -133,12 +147,20 @@ def main():
     kept = 0
     total_ways = 0
     skipped_bad = 0
+    bad_tiles = []
     for i, path in enumerate(files, 1):
         try:
             with open(path, encoding="utf-8") as f:
                 data = json.load(f)
         except (json.JSONDecodeError, UnicodeDecodeError, OSError):
             skipped_bad += 1
+            continue
+        problem = tile_problem(data)
+        if problem:
+            # Réponse Overpass abandonnée ou régionale : refuser la construction
+            # plutôt que d'embarquer un trou silencieux.
+            print(f"ERREUR tuile {path.name} : {problem}", flush=True)
+            bad_tiles.append(path.name)
             continue
         elements = data.get("elements", [])
         nodes = {}
@@ -187,6 +209,14 @@ def main():
     size_mb = OUT.stat().st_size / 1e6
     print(f"Termine : {n} sentiers gardés / {total_ways} ways bruts ({skipped_bad} tuiles illisibles)")
     print(f"Taille base : {size_mb:.1f} Mo")
+
+    if bad_tiles:
+        print(f"{len(bad_tiles)} tuile(s) Overpass en erreur — base NON copiée dans l'APK.")
+        print("Supprimer ces tuiles et relancer fetch_trails_europe.py :", ", ".join(bad_tiles))
+        sys.exit(1)
+    if skipped_bad:
+        print(f"{skipped_bad} tuile(s) illisible(s) — base NON copiée dans l'APK.")
+        sys.exit(1)
 
     if size_mb < 120:
         ASSETS.mkdir(parents=True, exist_ok=True)

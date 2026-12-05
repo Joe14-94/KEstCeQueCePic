@@ -646,9 +646,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     // Ancrage intelligent : l'altitude déclarée (GPS ou saisie
                     // manuelle) prime quand elle est plausible ; sinon le sol du DEM
                     // (le pixel de ~460 m peut dépasser le vrai sol de 400+ m en pente).
-                    val demGround = terrain.elevationAt(pos.latDeg, pos.lonDeg).toDouble()
-                    val anchorAlt =
-                        if (pos.altM > demGround - 600.0) pos.altM else demGround
+                    val anchorAlt = observerView(pos).altM
                     // Interpolation bilinéaire du DEM + hauteur de l'œil (1,6 m) :
                     // le point de vue réel est au-dessus du sol.
                     HorizonComputer.compute(
@@ -671,13 +669,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(10_000), emptyList())
 
     private fun computeSights(
-        pos: Position?,
+        pos0: Position?,
         settings: AppSettings,
         favorites: List<FavPoint>,
         ds: DataSource,
         horizon: FloatArray?,
     ): List<PeakSight> = runCatching {
-        if (pos == null) return emptyList()
+        if (pos0 == null) return emptyList()
+        // Même altitude d'observateur que la ligne de crête (sinon les sommets
+        // et la crête ne sont pas dans le même repère).
+        val pos = observerView(pos0)
         // Pendant la preparation de la base, pas d'etiquettes — l'etat est
         // affiche dans la barre de statut.
         if (ds == DataSource.PREPARING_EUROPE) return emptyList()
@@ -734,12 +735,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         emptyList()
     }
 
+    /** Position avec l'altitude d'observateur effective (voir anchorAltitudeM). */
+    private fun observerView(pos: Position): Position {
+        val dem = terrainAltOrNull(pos.latDeg, pos.lonDeg, bilinear = false)
+        val alt = HorizonComputer.anchorAltitudeM(pos.altM, dem)
+        return if (alt == pos.altM) pos else pos.copy(altM = alt)
+    }
+
+    private fun terrainAltOrNull(lat: Double, lon: Double, bilinear: Boolean = true): Double? =
+        runCatching {
+            if (!terrain.isAvailable()) {
+                null
+            } else if (bilinear) {
+                terrain.elevationAtBilinear(lat, lon)
+            } else {
+                terrain.elevationAt(lat, lon).toDouble()
+            }
+        }.getOrNull()
+
     private fun Peak.toSight(
         pos: Position,
         kind: MarkerKind = MarkerKind.PEAK,
         nameLang: Int = 0,
     ): PeakSight {
-        val enu = GeoMath.enuOf(pos.latDeg, pos.lonDeg, pos.altM, latDeg, lonDeg, eleM.toDouble())
+        // Altitude absente de la base (~1/3 des cols, 0 m en base) : le sol du
+        // DEM, sinon le point était dessiné au niveau de la mer, sous le relief.
+        val tgtAlt = if (eleM > 0) eleM.toDouble() else terrainAltOrNull(latDeg, lonDeg) ?: 0.0
+        val enu = GeoMath.enuOf(pos.latDeg, pos.lonDeg, pos.altM, latDeg, lonDeg, tgtAlt)
         val dEle = if (eleM > 0 && pos.altM > 1.0) (eleM - pos.altM).roundToInt() else 0
         val display = if (nameLang == 1 && !nameFr.isNullOrBlank()) nameFr!! else name
         return PeakSight(
@@ -767,7 +789,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val prefix = normalizeName(rawPrefix)
         if (prefix.length < 2) return emptyList()
         return withContext(Dispatchers.Default) {
-            val pos = position.value
+            val pos = position.value?.let { observerView(it) }
             val nameLang = settings.value.nameLanguage
             peakSourceOrCreate().searchByName(prefix, SEARCH_LIMIT).map { p ->
                 if (pos == null) {

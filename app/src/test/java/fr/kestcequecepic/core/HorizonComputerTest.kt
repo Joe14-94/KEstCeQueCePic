@@ -61,4 +61,15 @@ class HorizonComputerTest {
         assertTrue(ang < 0.0)
         assertEquals(-0.00672, ang, 0.0003)
     }
+
+    @Test
+    fun `altitude manuelle vide - sommets et crete ancres sur le sol du DEM`() {
+        // Position manuelle à Pralognan sans altitude saisie (0 m) : DEM 1415 m.
+        assertEquals(1415.0, HorizonComputer.anchorAltitudeM(0.0, 1415.0), 1e-9)
+        // Altitude plausible (GPS, saisie) : elle prime sur le DEM lissé.
+        assertEquals(1420.0, HorizonComputer.anchorAltitudeM(1420.0, 1415.0), 1e-9)
+        assertEquals(1000.0, HorizonComputer.anchorAltitudeM(1000.0, 1415.0), 1e-9)
+        // Pas de DEM : on garde l'altitude déclarée.
+        assertEquals(0.0, HorizonComputer.anchorAltitudeM(0.0, null), 1e-9)
+    }
 }

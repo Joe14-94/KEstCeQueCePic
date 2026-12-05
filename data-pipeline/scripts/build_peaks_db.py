@@ -41,6 +41,20 @@ def norm_name(name):
     return "".join(ch for ch in nfd if not unicodedata.combining(ch))
 
 
+
+def tile_problem(data):
+    """Tuile Overpass inexploitable : erreur serveur ou miroir régional (sans
+    date de base OSM). Ces tuiles « vides mais valides » ont créé les trous
+    de données (Alpes orientales, sentiers de la Vanoise...)."""
+    remark = data.get("remark") or ""
+    if "runtime error" in remark or "timed out" in remark or "out of memory" in remark:
+        return remark[:120]
+    ts = str((data.get("osm3s") or {}).get("timestamp_osm_base", ""))
+    if not (len(ts) > 10 and ts[4] == "-" and ts[10] == "T"):
+        return f"base OSM non mondiale (timestamp_osm_base={ts!r})"
+    return None
+
+
 def main():
     files = sorted(RAW.glob("t_*.json")) + sorted(RAW_SADDLE.glob("t_*.json"))
     if not files:
@@ -80,6 +94,11 @@ def main():
             with open(path, encoding="utf-8") as f:
                 data = json.load(f)
         except (json.JSONDecodeError, UnicodeDecodeError, OSError):
+            bad.append(path.name)
+            continue
+        problem = tile_problem(data)
+        if problem:
+            print(f"ERREUR tuile {path.name} : {problem}", flush=True)
             bad.append(path.name)
             continue
         rows = []
@@ -133,12 +152,20 @@ def main():
     print(f"  avec altitude   : {with_ele}")
     print(f"  taille          : {size_mb:.1f} Mo")
 
+    if bad:
+        print(f"ECHEC : {len(bad)} tuile(s) illisible(s) ou en erreur — version NON publiée :")
+        for name in bad[:20]:
+            print("   ", name)
+        raise SystemExit(1)
+
     # Version embarquée : hash de la base -> asset peaks_version.txt,
     # pour que l'app recopie la base sur les installations existantes.
     import hashlib
     assets = pathlib.Path(r"C:\Users\Lui\KEstCeQueCePic\app\src\main\assets")
     assets.mkdir(parents=True, exist_ok=True)
     digest = hashlib.sha256(OUT.read_bytes()).hexdigest()[:16]
+    import shutil
+    shutil.copy(OUT, assets / "peaks_europe.db")  # version et base toujours appariées
     (assets / "peaks_version.txt").write_text(digest)
     print(f"  version embarquee : {digest}")
     if bad:

@@ -31,6 +31,7 @@ import fr.kestcequecepic.data.Visibility
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Un sommet positionne sur l'ecran : calcule UNE FOIS, utilise a la fois
@@ -44,6 +45,9 @@ data class PeakLayout(
     val nameLayout: TextLayoutResult,
     val subLayout: TextLayoutResult,
     val hitRect: Rect,
+    /** Bout de la tige côté étiquette (au-dessus du repère, ou dessous pour un col). */
+    val stemEndY: Float = py,
+    val labelBelow: Boolean = false,
 ) {
     val marker: Offset get() = Offset(px, py)
 }
@@ -139,20 +143,30 @@ fun layoutPeaks(
         val subLayout = measureCached(measurer, subText(sight), m.subStyle)
         val boxW = max(nameLayout.size.width, subLayout.size.width).toFloat()
         val boxH = (nameLayout.size.height + subLayout.size.height).toFloat()
-        val stemTop = py - m.stemLenPx
-        val topLeft = Offset(px + m.labelGapPx, stemTop - boxH)
+        val spot = LabelPlacement.place(
+            px, py, boxW, boxH,
+            isSaddle = sight.peak.kind == PeakKind.SADDLE,
+            stemLenPx = m.stemLenPx,
+            labelGapPx = m.labelGapPx,
+        ) { l, t, r, b -> occupied.none { it.overlaps(Rect(l, t, r, b)) } } ?: continue
+        val topLeft = Offset(spot.left, spot.top)
         val labelRect = Rect(topLeft, Size(boxW, boxH))
-        if (occupied.any { it.overlaps(labelRect) }) continue
         occupied.add(labelRect)
 
         // Zone cliquable : etiquette + tige + repere, un peu elargie.
         val hitRect = Rect(
             left = px - m.hitPadPx,
-            top = labelRect.top - m.hitPadPx * 0.5f,
+            top = min(labelRect.top - m.hitPadPx * 0.5f, py - m.hitPadPx),
             right = labelRect.right + m.hitPadPx,
-            bottom = py + m.hitPadPx,
+            bottom = max(labelRect.bottom + m.hitPadPx * 0.5f, py + m.hitPadPx),
         )
-        out.add(PeakLayout(sight, px, py, topLeft, nameLayout, subLayout, hitRect))
+        out.add(
+            PeakLayout(
+                sight, px, py, topLeft, nameLayout, subLayout, hitRect,
+                stemEndY = spot.stemEndY,
+                labelBelow = spot.below,
+            ),
+        )
     }
     return out
 }
@@ -415,8 +429,11 @@ fun PeakOverlay(
             val textAlpha = labelAlpha(item.sight)
             drawLine(
                 color = stemColor,
-                start = Offset(item.px, item.py - m.stemStartGapPx),
-                end = Offset(item.px, item.py - m.stemLenPx),
+                start = Offset(
+                    item.px,
+                    item.py + if (item.labelBelow) m.stemStartGapPx else -m.stemStartGapPx,
+                ),
+                end = Offset(item.px, item.stemEndY),
                 strokeWidth = 1.5.dp.toPx(),
             )
             drawCircle(

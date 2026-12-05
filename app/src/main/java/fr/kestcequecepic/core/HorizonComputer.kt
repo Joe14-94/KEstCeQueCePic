@@ -31,6 +31,19 @@ object HorizonComputer {
     /** Hauteur de l'œil au-dessus du sol (m) — le point de vue reel. */
     const val EYE_HEIGHT_M = 1.6
 
+    /** Écart max toléré sous le sol du DEM avant de juger l'altitude déclarée absurde. */
+    private const val MAX_BELOW_DEM_M = 600.0
+
+    /**
+     * Altitude de l'observateur UTILISÉE PARTOUT (ligne de crête ET sommets) :
+     * l'altitude déclarée (GPS, baromètre ou saisie manuelle) prime quand elle
+     * est plausible ; sinon (champ laissé vide = 0 m, GPS aberrant) le sol du
+     * DEM. Avant, seule la crête était ancrée : avec une position manuelle sans
+     * altitude, les sommets étaient vus depuis 0 m (+17° de trop à 4 km).
+     */
+    fun anchorAltitudeM(declaredM: Double, demGroundM: Double?): Double =
+        if (demGroundM == null || declaredM > demGroundM - MAX_BELOW_DEM_M) declaredM else demGroundM
+
     /** Lissage du profil final : moyenne glissante sur ±[SMOOTH_RADIUS] bacs. */
     private const val SMOOTH_RADIUS = 2
 

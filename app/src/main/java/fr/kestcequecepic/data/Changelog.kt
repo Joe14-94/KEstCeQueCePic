@@ -29,6 +29,25 @@ object Changelog {
 
     val versions: List<AppVersion> = listOf(
         AppVersion(
+            versionCode = 22,
+            versionName = "0.7.1",
+            date = "5 déc. 2026",
+            headline = "Cols visibles, sentiers des Alpes, sommets bien placés",
+            improvements = listOf(
+                "⛰ Cols : étiquette sous le repère — elles perdaient toujours la place face " +
+                    "aux sommets plus hauts (0 col affiché à Pralognan)",
+                "Position manuelle sans altitude : sommets et crête calculés depuis le sol " +
+                    "du relief (avant : sommets vus depuis 0 m, très au-dessus de la crête)",
+                "Cols et sommets sans altitude en base : placés sur le relief, plus sous terre",
+                "🛤 Sentiers des Alpes occidentales et orientales, Vosges, Forêt-Noire et " +
+                    "Tatras : zones vides dans la base précédente (erreur serveur ignorée). " +
+                    "Base complète : 640 932 sentiers à < 150 m d'un sommet ou col nommé",
+                "Base sommets/cols complétée : 376 613 repères (+51 280), dont 32 666 cols",
+                "+ sentiers projetés sur le relief avec masquage, temps de marche prudent, " +
+                    "bouton retour Android, alerte de calibration de la boussole",
+            ),
+        ),
+        AppVersion(
             versionCode = 21,
             versionName = "0.7.0",
             date = "29 nov. 2026",
