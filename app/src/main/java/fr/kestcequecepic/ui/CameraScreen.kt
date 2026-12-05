@@ -122,11 +122,20 @@ fun CameraScreen(
     var locationGranted by remember {
         mutableStateOf(hasPermission(context, Manifest.permission.ACCESS_FINE_LOCATION))
     }
+    // Localisation APPROXIMATIVE seule (choix possible depuis Android 12) :
+    // le récepteur GPS exige la position exacte, l'app n'aurait donc AUCUNE
+    // position — sans explication avant l'audit v0.7.0.
+    var showCoarseOnly by remember { mutableStateOf(false) }
+    fun coarseOnlyNow(): Boolean =
+        !hasPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) &&
+            hasPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) { result ->
-        cameraGranted = result[Manifest.permission.CAMERA] == true
-        locationGranted = result[Manifest.permission.ACCESS_FINE_LOCATION] == true
+    ) { _ ->
+        // État RÉEL relu (la réponse ne contient que les permissions demandées).
+        cameraGranted = hasPermission(context, Manifest.permission.CAMERA)
+        locationGranted = hasPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
+        if (coarseOnlyNow()) showCoarseOnly = true
         vm.permissionTick.value++
     }
     // C12 : refus DEFINITIF (ne plus demander) -> on propose d'ouvrir les
@@ -136,26 +145,75 @@ fun CameraScreen(
     LaunchedEffect(Unit) {
         val askedBefore =
             context.settingsStore.data.first()[SettingsKeys.PERMISSIONS_ASKED] ?: false
-        if (!cameraGranted || !locationGranted) {
-            if (askedBefore && activity != null &&
-                (!ActivityCompat.shouldShowRequestPermissionRationale(
-                    activity, Manifest.permission.CAMERA,
-                ) || !ActivityCompat.shouldShowRequestPermissionRationale(
-                    activity, Manifest.permission.ACCESS_FINE_LOCATION,
-                ))
-            ) {
-                showPermissionSettings = true
-            } else {
+        // Seules les permissions REFUSÉES comptent : l'ancien test déclarait un
+        // refus définitif dès que la caméra était… accordée (rationale = faux).
+        val denied = buildList {
+            if (!cameraGranted) add(Manifest.permission.CAMERA)
+            if (!locationGranted) add(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+        when {
+            denied.isEmpty() -> Unit
+            askedBefore && coarseOnlyNow() && cameraGranted -> showCoarseOnly = true
+            askedBefore && activity != null && denied.any {
+                !ActivityCompat.shouldShowRequestPermissionRationale(activity, it)
+            } -> showPermissionSettings = true
+            else -> {
                 launcher.launch(
                     arrayOf(
                         Manifest.permission.CAMERA,
                         Manifest.permission.ACCESS_FINE_LOCATION,
-                        Manifest.permission.ACCESS_COARSE_LOCATION, // audit : sinon « approximative » = plus de GPS
+                        Manifest.permission.ACCESS_COARSE_LOCATION,
                     ),
                 )
                 context.settingsStore.edit { it[SettingsKeys.PERMISSIONS_ASKED] = true }
             }
         }
+    }
+    fun openAppSettings() {
+        runCatching {
+            context.startActivity(
+                Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:${context.packageName}"),
+                ),
+            )
+        }
+    }
+    if (showCoarseOnly) {
+        AlertDialog(
+            onDismissRequest = { showCoarseOnly = false },
+            title = { Text("Position exacte nécessaire") },
+            text = {
+                Text(
+                    "Vous avez autorisé la localisation approximative (à quelques " +
+                        "kilomètres près) : le GPS reste éteint et les sommets ne peuvent " +
+                        "pas être placés. Autorisez la « position exacte » — elle ne quitte " +
+                        "jamais le téléphone (aucun accès Internet). Sinon, utilisez la " +
+                        "position manuelle.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showCoarseOnly = false
+                        launcher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                            ),
+                        )
+                    },
+                ) { Text("Autoriser") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showCoarseOnly = false
+                        openAppSettings()
+                    },
+                ) { Text("Réglages") }
+            },
+        )
     }
     if (showPermissionSettings) {
         AlertDialog(
@@ -173,14 +231,7 @@ fun CameraScreen(
                 TextButton(
                     onClick = {
                         showPermissionSettings = false
-                        runCatching {
-                            context.startActivity(
-                                Intent(
-                                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                    Uri.parse("package:${context.packageName}"),
-                                ),
-                            )
-                        }
+                        openAppSettings()
                     },
                 ) { Text("Ouvrir les réglages") }
             },
@@ -198,6 +249,7 @@ fun CameraScreen(
     val declination by vm.declinationDeg.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val compassDisturbed by vm.compassDisturbed.collectAsStateWithLifecycle()
+    val compassNeedsCalibration by vm.compassNeedsCalibration.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val dataSource by vm.dataSource.collectAsStateWithLifecycle()
     val gpsEnabled by vm.gpsEnabled.collectAsStateWithLifecycle()
@@ -426,13 +478,13 @@ fun CameraScreen(
             metrics = overlayMetrics,
             horizon = horizon,
             trails = trails,
-            observer = position,
         )
         StatusOverlay(
             position = position,
             locationGranted = locationGranted,
             gpsEnabled = gpsEnabled,
             compassDisturbed = compassDisturbed,
+            compassNeedsCalibration = compassNeedsCalibration,
             dataSource = dataSource,
             hasOrientationSensor = vm.hasOrientationSensor,
             hasAbsoluteNorth = vm.hasAbsoluteNorth,
@@ -627,6 +679,7 @@ private fun StatusOverlay(
     locationGranted: Boolean,
     gpsEnabled: Boolean,
     compassDisturbed: Boolean,
+    compassNeedsCalibration: Boolean,
     dataSource: DataSource,
     hasOrientationSensor: Boolean,
     hasAbsoluteNorth: Boolean,
@@ -707,6 +760,9 @@ private fun StatusOverlay(
                         if (compassDisturbed) {
                             add("boussole perturbée")
                         }
+                        if (compassNeedsCalibration) {
+                            add("boussole à calibrer : décrivez un 8 avec le téléphone")
+                        }
                         if (position != null && hasOrientationSensor && !hasAbsoluteNorth) {
                             add("nord non magnétique — calibrez manuellement")
                         }
@@ -721,10 +777,14 @@ private fun StatusOverlay(
                 }
             }
         }
-        if (compassDisturbed) {
+        if (compassDisturbed || compassNeedsCalibration) {
             Icon(
                 Icons.Filled.Warning,
-                contentDescription = "Champ magnétique perturbé",
+                contentDescription = if (compassNeedsCalibration) {
+                    "Boussole à calibrer"
+                } else {
+                    "Champ magnétique perturbé"
+                },
                 tint = Color(0xFFFFC178),
                 modifier = Modifier.padding(horizontal = 4.dp),
             )

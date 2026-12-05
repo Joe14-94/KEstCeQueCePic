@@ -1,5 +1,6 @@
 package fr.kestcequecepic.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -53,6 +54,17 @@ fun KApp() {
             )
         }
 
+        // Bouton RETOUR d'Android (audit v0.7.0 : il quittait l'app depuis
+        // n'importe quel écran). Retour = écran parent ; sur la caméra, il
+        // ferme d'abord la fiche ouverte, puis laisse le système quitter.
+        BackHandler(enabled = screen != Screen.Camera || selectedSight != null) {
+            if (screen == Screen.Camera) {
+                selectedSight = null
+            } else {
+                screen = parentOf(screen)
+            }
+        }
+
         when (screen) {
             Screen.Camera -> CameraScreen(
                 vm = vm,
@@ -90,4 +102,11 @@ fun KApp() {
             Screen.About -> AboutScreen(onBack = { screen = Screen.Camera })
         }
     }
+}
+
+/** Écran parent (celui où ramène le bouton retour). */
+private fun parentOf(screen: Screen): Screen = when (screen) {
+    Screen.PoiList -> Screen.PeakList
+    Screen.Diagnostics -> Screen.Settings
+    else -> Screen.Camera
 }

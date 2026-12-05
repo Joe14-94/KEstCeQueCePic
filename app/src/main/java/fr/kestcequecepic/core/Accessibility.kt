@@ -30,6 +30,7 @@ object Accessibility {
         val maxSlopeDegNear: Double, // pente max sur les 300 derniers m
         val avgSlopeDeg: Double,     // pente moyenne sur tout le trajet
         val dPlusCumulM: Int,        // dénivelé CUMULÉ (somme des hausses) — pour l'ETA
+        val dMinusCumulM: Int,       // idem, somme des baisses
         val samples: Int,
     )
 
@@ -57,6 +58,7 @@ object Accessibility {
         var maxNear = 0.0
         var sumSlope = 0.0
         var dPlusCumul = 0.0
+        var dMinusCumul = 0.0
         // Profil 100 % DEM, extrémités comprises (audit v0.7.0) : comparer
         // l'altitude EXACTE du sommet (OSM) au DEM lissé (~460 m/pixel, qui
         // écrête les sommets de 100-300 m) créait une « marche » artificielle
@@ -77,7 +79,7 @@ object Accessibility {
                 val absSlope = kotlin.math.abs(slope)
                 sumSlope += absSlope
                 samples++
-                if (dh > 0) dPlusCumul += dh // D+ cumulé (audit : pas le dénivelé net)
+                if (dh > 0) dPlusCumul += dh else dMinusCumul -= dh // cumuls (pas le net)
                 if (distM - d <= 300.0) maxNear = maxOf(maxNear, absSlope)
                 prevH = h
                 prevD = d
@@ -92,6 +94,6 @@ object Accessibility {
             maxNear > 30.0 -> Level.DIFFICULT
             else -> Level.TRAIL
         }
-        return Profile(level, maxNear, avgSlope, dPlusCumul.toInt(), samples)
+        return Profile(level, maxNear, avgSlope, dPlusCumul.toInt(), dMinusCumul.toInt(), samples)
     }
 }

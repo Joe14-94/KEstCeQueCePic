@@ -140,7 +140,11 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onDiagnostics: () -> Un
             )
             SettingSwitch(
                 label = "Surimpression des sentiers",
-                hint = "Les sentiers menant aux repères sont tracés dans la vue caméra.",
+                hint = "Sentiers proches (5 km) tracés dans la vue caméra, masqués derrière le relief. " +
+                    "Couleur = difficulté SAC : bleu T1 facile · orange T2 montagne · " +
+                    "rouge-orange T3 exigeant · rouge T4 alpin · violet T5-T6 alpin difficile · " +
+                    "gris non renseigné. Le tracé et sa difficulté viennent d'OpenStreetMap : " +
+                    "vérifiez toujours sur une carte et sur place.",
                 checked = settings.showTrails,
                 onCheckedChange = { vm.setShowTrails(it) },
             )

@@ -162,6 +162,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Intensite magnetique ambiante mesuree par le telephone (µT). */
     val magFieldMicroT: StateFlow<Float> = orientationSensor.magFieldMicroT
 
+    /** Vrai si Android signale une boussole à calibrer (geste en 8). */
+    val compassNeedsCalibration: StateFlow<Boolean> = orientationSensor.needsCalibration
+
     /** Vrai si l'appareil possede un capteur d'orientation. */
     val hasOrientationSensor: Boolean = orientationSensor.hasOrientationSensor
 
@@ -358,10 +361,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 toLat = sight.peak.latDeg, toLon = sight.peak.lonDeg,
                 toAltM = sight.peak.eleM.toDouble().coerceAtLeast(1.0),
             )
-            val dPlus = (sight.peak.eleM - pos.altM).toInt().coerceAtLeast(0)
-            // D+ CUMULÉ depuis le profil de pente (audit : le net sous-estime le temps).
-            val dPlusReal = prof.dPlusCumulM.coerceAtLeast(dPlus)
-            val dMinus = (pos.altM - sight.peak.eleM).toInt().coerceAtLeast(0)
+            // Dénivelés CUMULÉS du profil (montées ET descentes intermédiaires),
+            // jamais inférieurs au dénivelé net. Avant (audit v0.7.0), le cumul
+            // était calculé puis ignoré : l'ETA utilisait le net.
+            val netPlus = (sight.peak.eleM - pos.altM).toInt().coerceAtLeast(0)
+            val netMinus = (pos.altM - sight.peak.eleM).toInt().coerceAtLeast(0)
+            val dPlus = prof.dPlusCumulM.coerceAtLeast(netPlus)
+            val dMinus = prof.dMinusCumulM.coerceAtLeast(netMinus)
             val pace = EtaCalculator.Pace(
                 flatKmh = s.paceFlatKmh,
                 upMph = s.paceUpMph,
@@ -561,19 +567,53 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(10_000), false)
 
     // --- Sentiers proches (surimpression, M3) ---
-    private val trailSource by lazy { TrailSource.open(getApplication()) }
+    // Ouverture retentée à chaque besoin tant qu'elle échoue (un `by lazy`
+    // gardait null pour toute la durée du processus après un seul échec).
+    @Volatile
+    private var trailSource: TrailSource? = null
 
-    val trails: StateFlow<List<TrailSource.Trail>> =
-        combine(positionStable, settings) { pos, s ->
-            if (pos == null || !s.showTrails) {
+    private fun trailSourceOrOpen(): TrailSource? =
+        trailSource ?: TrailSource.open(getApplication())?.also { trailSource = it }
+
+    /** Dernière requête SQL (centre + résultat) : réutilisée tant qu'on reste à < 500 m. */
+    private var trailCache: Triple<Double, Double, List<TrailSource.Trail>>? = null
+
+    private fun rawTrailsNear(lat: Double, lon: Double): List<TrailSource.Trail> {
+        trailCache?.let { (cLat, cLon, list) ->
+            val dy = (lat - cLat) * 111320.0
+            val dx = (lon - cLon) * 111320.0 * Math.cos(Math.toRadians(lat))
+            if (dx * dx + dy * dy < TRAIL_REQUERY_M * TRAIL_REQUERY_M) return list
+        }
+        val list = trailSourceOrOpen()?.trailsNear(lat, lon, TRAIL_RADIUS_KM) ?: return emptyList()
+        trailCache = Triple(lat, lon, list)
+        return list
+    }
+
+    /**
+     * Sentiers PROJETÉS (azimut/élévation/masquage) : calculés une fois par
+     * position, hors du thread principal — le dessin ne fait plus que placer
+     * des points (avant : ~100 000 calculs trigonométriques par image).
+     */
+    val trails: StateFlow<List<fr.kestcequecepic.core.ProjectedTrail>> =
+        combine(positionStable, settings.map { it.showTrails }.distinctUntilChanged()) { pos, show ->
+            if (pos == null || !show || !terrain.isAvailable()) {
                 emptyList()
             } else {
                 runCatching {
-                    trailSource?.trailsNear(pos.latDeg, pos.lonDeg, 5.0) ?: emptyList()
+                    val raw = rawTrailsNear(pos.latDeg, pos.lonDeg)
+                    fr.kestcequecepic.core.TrailProjector.project(
+                        trails = raw.map { fr.kestcequecepic.core.SacLevel.parse(it.sacScale) to it.points },
+                        obsLatDeg = pos.latDeg,
+                        obsLonDeg = pos.lonDeg,
+                        sampler = { lat, lon -> terrain.elevationAtBilinear(lat, lon) },
+                        maxDistM = TRAIL_RADIUS_KM * 1000.0 + 1000.0,
+                    )
+                }.onFailure { e ->
+                    android.util.Log.w("KEstCeQueCePic.TRAILS", "projection echouee: ${e.message}", e)
                 }.getOrDefault(emptyList())
             }
         }
-            .flowOn(Dispatchers.Default)
+            .flowOn(Dispatchers.IO) // la 1re ouverture copie 63 Mo
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(10_000), emptyList())
 
     // --- Sommets visibles (importance : altitude d'abord, proximité ensuite) ---
@@ -828,6 +868,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private const val RADIUS_KM = 300.0
         private const val NEAR_KM = 15.0
         private const val SEARCH_LIMIT = 30
+        private const val TRAIL_RADIUS_KM = 5.0
+        private const val TRAIL_REQUERY_M = 500.0
         private const val DISTURBANCE_THRESHOLD_MICRO_T = 15.0
         private val DISPLAY_CAPS = intArrayOf(80, 160, 260)
     }

@@ -103,32 +103,43 @@ fun PeakDetailSheet(
             )
             DetailRow("Distance à vol d'oiseau", "%.1f km".format(sight.groundDistKm))
             etaInfo?.let { eta ->
+                // Libellés PRUDENTS (audit v0.7.0) : l'estimation suit la ligne
+                // droite sur un terrain à ~460 m/pixel. Elle ne connaît ni les
+                // sentiers réels, ni les falaises, ni les glaciers.
                 when (eta.accessLevel) {
                     fr.kestcequecepic.core.Accessibility.Level.TRAIL ->
                         DetailRow(
-                            "Temps estimé (sentier)",
+                            "Temps indicatif (ligne droite)",
                             eta.etaText ?: "—",
                         )
                     fr.kestcequecepic.core.Accessibility.Level.DIFFICULT ->
                         DetailRow(
-                            "Accès",
-                            "difficile — pente max ${"%.0f".format(eta.maxSlopeDeg)}° près du repère" +
-                                (eta.etaText?.let { " · ETA ~$it" } ?: ""),
+                            "Pente près du repère",
+                            "raide (~${"%.0f".format(eta.maxSlopeDeg)}°)" +
+                                (eta.etaText?.let { " · temps indicatif ~$it" } ?: ""),
                         )
                     fr.kestcequecepic.core.Accessibility.Level.TECHNICAL ->
                         DetailRow(
-                            "Accès",
-                            "⚠ technique (pente ${"%.0f".format(eta.maxSlopeDeg)}°) — " +
-                                "pas de sentier, escalade probable" +
-                                (eta.etaText?.let { " · ETA indicatif ~$it" } ?: ""),
+                            "Pente près du repère",
+                            "⚠ très raide (~${"%.0f".format(eta.maxSlopeDeg)}°) — " +
+                                "terrain probablement technique" +
+                                (eta.etaText?.let { " · temps indicatif ~$it" } ?: ""),
                         )
                 }
                 if (eta.dPlusM > 0 || eta.dMinusM > 0) {
                     DetailRow(
-                        "Dénivelés du trajet",
+                        "Dénivelés (ligne droite)",
                         "+${eta.dPlusM} m / −${eta.dMinusM} m",
                     )
                 }
+                Text(
+                    "Estimation à vol d'oiseau sur un modèle de terrain grossier : " +
+                        "ce n'est PAS un itinéraire. Vérifiez sur une carte, la météo " +
+                        "et les conditions avant de partir.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFFB9C7C4),
+                    modifier = Modifier.padding(top = 2.dp, bottom = 4.dp),
+                )
             }
             DetailRow("Azimut", "%.0f° (%s)".format(sight.azDeg, octant(sight.azDeg)))
             DetailRow("Élévation angulaire", "%+.1f°".format(sight.elDeg))

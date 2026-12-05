@@ -50,6 +50,19 @@ class DeviceOrientation(context: Context) {
     private val _magFieldMicroT = MutableStateFlow(0f)
     val magFieldMicroT: StateFlow<Float> = _magFieldMicroT.asStateFlow()
 
+    /**
+     * Vrai si Android signale un magnétomètre mal calibré (précision LOW ou
+     * UNRELIABLE) : l'utilisateur doit décrire un « 8 » avec le téléphone.
+     * Avant l'audit v0.7.0, cette information était ignorée.
+     */
+    private val _needsCalibration = MutableStateFlow(false)
+    val needsCalibration: StateFlow<Boolean> = _needsCalibration.asStateFlow()
+
+    private fun onMagAccuracy(accuracy: Int) {
+        _needsCalibration.value = accuracy == SensorManager.SENSOR_STATUS_UNRELIABLE ||
+            accuracy == SensorManager.SENSOR_STATUS_ACCURACY_LOW
+    }
+
     private val magSensor: Sensor? =
         sensorManager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
 
@@ -173,6 +186,7 @@ class DeviceOrientation(context: Context) {
 
     private val magneticListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
+            onMagAccuracy(event.accuracy)
             val now = System.currentTimeMillis()
             if (now - lastMagEmitMs < 2_000) return // autonomie : 0,5 Hz suffit
             lastMagEmitMs = now
@@ -180,7 +194,7 @@ class DeviceOrientation(context: Context) {
             _magFieldMicroT.value = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
         }
 
-        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = onMagAccuracy(accuracy)
     }
 
     private var running = false

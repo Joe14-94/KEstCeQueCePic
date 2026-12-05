@@ -24,33 +24,36 @@ class TrailSource private constructor(
         val points: List<Pair<Double, Double>>,
     )
 
-    /** Sentiers dont la bbox intersecte le cercle (lat, lon, radiusKm). */
-    fun trailsNear(latDeg: Double, lonDeg: Double, radiusKm: Double): List<Trail> {
+    /**
+     * Sentiers dont la bbox intersecte le cercle (lat, lon, radiusKm), les
+     * [limit] PLUS PROCHES (distance au centre de leur bbox). L'ancien code
+     * gardait les 400 premiers renvoyés par SQLite, dans un ordre arbitraire.
+     */
+    fun trailsNear(latDeg: Double, lonDeg: Double, radiusKm: Double, limit: Int = 400): List<Trail> {
         val dLat = radiusKm / 111.32
-        val dLon = radiusKm / (111.32 * Math.cos(Math.toRadians(latDeg)).coerceAtLeast(0.01))
-        val cursor = db.rawQuery(
-            "SELECT id, name, sac, geom FROM trails " +
+        val cosLat = Math.cos(Math.toRadians(latDeg)).coerceAtLeast(0.01)
+        val dLon = radiusKm / (111.32 * cosLat)
+        data class Row(val id: Long, val name: String?, val sac: String?, val geom: ByteArray, val dist2: Double)
+        val rows = ArrayList<Row>(256)
+        db.rawQuery(
+            "SELECT id, name, sac, geom, lat_min, lat_max, lon_min, lon_max FROM trails " +
                 "WHERE lat_min <= ? AND lat_max >= ? AND lon_min <= ? AND lon_max >= ?",
             arrayOf(
                 (latDeg + dLat).toString(), (latDeg - dLat).toString(),
                 (lonDeg + dLon).toString(), (lonDeg - dLon).toString(),
             ),
-        )
-        val out = ArrayList<Trail>(64)
-        cursor.use {
-            while (it.moveToNext() && out.size < 400) {
-                val geom = it.getBlob(3)
-                out.add(
-                    Trail(
-                        id = it.getLong(0),
-                        name = it.getString(1),
-                        sacScale = it.getString(2),
-                        points = decodeGeom(geom),
-                    ),
-                )
+        ).use {
+            while (it.moveToNext()) {
+                val cLat = (it.getDouble(4) + it.getDouble(5)) / 2.0
+                val cLon = (it.getDouble(6) + it.getDouble(7)) / 2.0
+                val dy = cLat - latDeg
+                val dx = (cLon - lonDeg) * cosLat
+                rows.add(Row(it.getLong(0), it.getString(1), it.getString(2), it.getBlob(3), dx * dx + dy * dy))
             }
         }
-        return out
+        return rows.sortedBy { it.dist2 }.take(limit).map {
+            Trail(id = it.id, name = it.name, sacScale = it.sac, points = decodeGeom(it.geom))
+        }
     }
 
     companion object {
@@ -75,7 +78,9 @@ class TrailSource private constructor(
                     FileOutputStream(tmp).use { o -> input.copyTo(o) }
                 }
                 if (file.exists()) file.delete()
-                tmp.renameTo(file)
+                // Renommage VÉRIFIÉ : un échec (stockage plein…) ne doit pas
+                // laisser une base absente ouverte silencieusement.
+                check(tmp.renameTo(file)) { "Copie de la base des sentiers impossible" }
                 if (wanted != null) versionFile.writeText(wanted)
             }
             TrailSource(
@@ -98,20 +103,7 @@ class TrailSource private constructor(
                 // un-zigzag
                 return (result ushr 1) xor -(result and 1)
             }
-            val n = run {
-                var v = 0
-                var shift = 0
-                while (true) {
-                    val b = blob[pos++].toInt() and 0xFF
-                    v = v or ((b and 0x7F) shl shift)
-                    if (b and 0x80 == 0) break
-                    shift += 7
-                }
-                v
-            }
-            // NOTE: le compteur de tête est stocké en int32 LE (struct.pack "<i"), pas varint.
-            // On relit proprement :
-            pos = 0
+            // En-tête : nombre de points en int32 little-endian (struct.pack "<i").
             val count = java.nio.ByteBuffer.wrap(blob, 0, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).int
             pos = 4
             val out = ArrayList<Pair<Double, Double>>(count)
