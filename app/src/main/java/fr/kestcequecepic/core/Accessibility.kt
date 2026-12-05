@@ -57,7 +57,11 @@ object Accessibility {
         var maxNear = 0.0
         var sumSlope = 0.0
         var dPlusCumul = 0.0
-        var prevH = fromAltM
+        // Profil 100 % DEM, extrémités comprises (audit v0.7.0) : comparer
+        // l'altitude EXACTE du sommet (OSM) au DEM lissé (~460 m/pixel, qui
+        // écrête les sommets de 100-300 m) créait une « marche » artificielle
+        // sur le dernier pas -> pentes fantômes et niveau TECHNICAL surestimé.
+        var prevH = sampler(fromLat, fromLon)
         var prevD = 0.0
         var samples = 0
         for (i in 1..n) {
@@ -65,7 +69,7 @@ object Accessibility {
             val frac = i.toDouble() / n
             val lat = fromLat + (toLat - fromLat) * frac
             val lon = fromLon + (toLon - fromLon) * frac
-            val h = if (i == n) toAltM else sampler(lat, lon)
+            val h = sampler(lat, lon)
             val dh = h - prevH
             val dd = d - prevD
             if (dd > 1.0) {

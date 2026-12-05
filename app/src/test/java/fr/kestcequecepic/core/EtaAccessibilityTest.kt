@@ -83,4 +83,17 @@ class AccessibilityTest {
         )
         assertEquals(Accessibility.Level.TRAIL, p.level)
     }
+
+    @Test
+    fun `sommet ecrete par le DEM ne cree pas de pente fantome`() {
+        // Terrain plat à 2000 m dans le DEM lissé, mais le sommet OSM est à 2300 m :
+        // l'ancien code comparait 2300 au DEM sur le dernier pas (100 m) -> ~72° -> TECHNICAL.
+        val p = Accessibility.profile(
+            sampler = { _, _ -> 2000.0 },
+            fromLat = 45.0, fromLon = 6.0, fromAltM = 2000.0,
+            toLat = 45.02, toLon = 6.0, toAltM = 2300.0,
+        )
+        assertEquals(Accessibility.Level.TRAIL, p.level)
+        assertTrue(p.maxSlopeDegNear < 1.0)
+    }
 }

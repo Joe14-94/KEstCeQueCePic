@@ -10,6 +10,7 @@ import android.location.LocationManager
 import android.os.Bundle
 import android.os.Looper
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationCompat
 import androidx.core.location.altitude.AltitudeConverterCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,16 +69,23 @@ class LocationTracker(private val context: Context) {
      * avec repli sur la grille GeoidHeight si la lib échoue.
      */
     private suspend fun toMsl(location: Location) {
-        val before = location.altitude
-        runCatching {
+        // Sans altitude mesurée, ne rien inventer (0 - N donnerait -48 m).
+        if (!location.hasAltitude()) return
+        val ellipsoid = location.altitude
+        // AltitudeConverterCompat n'écrit PAS dans getAltitude() : il remplit le
+        // champ MSL séparé (LocationCompat.getMslAltitudeMeters). L'ancien test
+        // « altitude inchangée » retombait donc TOUJOURS sur la grille 4° (audit v0.7.0).
+        val msl = runCatching {
             withContext(Dispatchers.IO) {
                 AltitudeConverterCompat.addMslAltitudeToLocation(context, location)
             }
-        }
-        if (location.altitude == before) {
-            // repli grille embarquée
-            location.altitude = before - GeoidHeight.at(location.latitude, location.longitude)
-        }
+            if (LocationCompat.hasMslAltitude(location)) {
+                LocationCompat.getMslAltitudeMeters(location)
+            } else {
+                null
+            }
+        }.getOrNull()
+        location.altitude = msl ?: (ellipsoid - GeoidHeight.at(location.latitude, location.longitude))
     }
 
     fun locations(powerSave: Boolean = false): Flow<Location?> = callbackFlow {

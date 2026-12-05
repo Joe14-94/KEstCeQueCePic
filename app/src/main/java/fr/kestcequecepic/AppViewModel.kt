@@ -11,7 +11,6 @@ import fr.kestcequecepic.core.BatteryMonitor
 import fr.kestcequecepic.core.DeviceOrientation
 import fr.kestcequecepic.core.EtaCalculator
 import fr.kestcequecepic.core.GeoMath
-import fr.kestcequecepic.core.GeoidHeight
 import fr.kestcequecepic.core.HorizonComputer
 import fr.kestcequecepic.core.LocationTracker
 import fr.kestcequecepic.core.OrientationAngles
@@ -20,7 +19,6 @@ import fr.kestcequecepic.core.SettingsKeys
 import fr.kestcequecepic.core.WorldMagneticModel
 import fr.kestcequecepic.core.favoritesFromJson
 import fr.kestcequecepic.core.favoritesToJson
-import fr.kestcequecepic.core.setFavoritesJson
 import fr.kestcequecepic.core.setManualPosition
 import fr.kestcequecepic.core.calibAzOffsetDeg
 import fr.kestcequecepic.core.setUiSettings
@@ -406,60 +404,57 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun writeFavorites(points: List<FavPoint>) =
-        updateFavorites { points }
-
     /** Ajoute/retire un sommet (ou waypoint) — le coeur de la fiche. */
     fun toggleFavorite(peak: Peak, displayName: String = peak.name) {
-        val current = favorites.value
-        val next =
+        // La décision ajout/retrait se fait sur l'état LU DANS edit{} : deux
+        // appuis rapides donnent bien ajout puis retrait (audit v0.7.0).
+        updateFavorites { current ->
             if (current.any { it.id == peak.id }) {
                 current.filterNot { it.id == peak.id }
             } else {
                 current + FavPoint(peak.id, displayName, peak.latDeg, peak.lonDeg, peak.eleM, custom = false)
             }
-        writeFavorites(next)
+        }
     }
 
     fun removePoint(id: Long) {
-        writeFavorites(favorites.value.filterNot { it.id == id })
+        updateFavorites { current -> current.filterNot { it.id == id } }
     }
 
     /**
-     * Importe des points (GPX) en évitant les doublons proches (< ~50 m).
-     * @return le nombre de points réellement AJOUTÉS.
+     * Importe des points (GPX) en évitant les doublons proches (< ~50 m),
+     * y compris entre points du même fichier.
+     * @return le nombre de points ajoutés (estimé sur l'état affiché ; la
+     * fusion réelle se fait atomiquement sur l'état stocké).
      */
     fun importPoints(points: List<FavPoint>): Int {
-        val current = favorites.value
-        var added = 0
+        updateFavorites { current -> mergeWithoutDuplicates(current, points) }
+        val before = favorites.value
+        return mergeWithoutDuplicates(before, points).size - before.size
+    }
+
+    private fun mergeWithoutDuplicates(current: List<FavPoint>, incoming: List<FavPoint>): List<FavPoint> {
         val merged = current.toMutableList()
-        for (p in points) {
-            val duplicate = current.any {
+        for (p in incoming) {
+            val duplicate = merged.any {
                 Math.abs(it.latDeg - p.latDeg) < 0.0005 && Math.abs(it.lonDeg - p.lonDeg) < 0.0005
             }
-            if (!duplicate) {
-                merged.add(p)
-                added++
-            }
+            if (!duplicate) merged.add(p)
         }
-        writeFavorites(merged)
-        return added
+        return merged
     }
 
     /** Enregistre un waypoint personnel (nom libre, ex. « mon bivouac »). */
     fun addCustomPoint(name: String, lat: Double, lon: Double, eleM: Int) {
-        val trimmed = name.ifBlank { "Point perso" }
-        writeFavorites(
-            favorites.value +
-                FavPoint(
-                    id = -System.currentTimeMillis(),
-                    name = trimmed,
-                    latDeg = lat,
-                    lonDeg = lon,
-                    eleM = eleM,
-                    custom = true,
-                ),
+        val point = FavPoint(
+            id = -System.currentTimeMillis(),
+            name = name.ifBlank { "Point perso" },
+            latDeg = lat,
+            lonDeg = lon,
+            eleM = eleM,
+            custom = true,
         )
+        updateFavorites { current -> current + point }
     }
 
     // --- Position (GPS hors-ligne ou manuelle) ---
@@ -495,9 +490,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             when {
                 m.enabled -> Position(m.lat, m.lon, m.altM.toDouble(), isManual = true, hasGpsFix = gps != null)
                 gps != null -> {
-                    // Altitude ellipsoïde -> mer via le géoïde (±3 m au lieu de +50 m faux).
-                    val altMer = gps.altitude - GeoidHeight.at(gps.latitude, gps.longitude)
-                    val alt = if (s.baroAltitude && baroAlt != null) baroAlt else altMer
+                    // gps.altitude est DÉJÀ au-dessus de la mer : LocationTracker
+                    // la convertit (EGM96). Ne pas re-soustraire le géoïde ici
+                    // (double correction = ~50 m trop bas, audit v0.7.0).
+                    val alt = if (s.baroAltitude && baroAlt != null) baroAlt else gps.altitude
                     Position(gps.latitude, gps.longitude, alt, isManual = false, hasGpsFix = true)
                 }
                 else -> null

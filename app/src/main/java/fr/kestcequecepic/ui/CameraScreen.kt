@@ -359,7 +359,7 @@ fun CameraScreen(
                             sights = snapSights,
                             metrics = overlayMetrics,
                             horizonAngles = snapHorizon,
-                            rollDeg = angles.rollDeg.toFloat(),
+                            rollDeg = snapAngles.rollDeg.toFloat(), // roulis AU DECLENCHEMENT
                         )
                         withContext(Dispatchers.Main) {
                             Toast.makeText(context, result, Toast.LENGTH_LONG).show()
@@ -548,7 +548,23 @@ private fun hasPermission(context: Context, permission: String): Boolean =
  * horizontal reel du capteur pour CHACUNE des orientations (le capteur n'est
  * pas carre), et le cas ImageCapture des la liaison.
  */
-@OptIn(ExperimentalCamera2Interop::class)
+/**
+ * Dimensions physiques REELLES du capteur (mm, paysage) + focale (mm), pour le
+ * calcul du FOV visible (FILL_CENTER). (0, 0, 0) si indisponible.
+ * Fonction dédiée : l'opt-in Camera2 posé sur le composable ne couvrait pas le
+ * lambda d'addListener (4 erreurs lint UnsafeOptInUsageError).
+ */
+@androidx.annotation.OptIn(markerClass = [ExperimentalCamera2Interop::class])
+private fun readSensorGeometry(cameraInfo: androidx.camera.core.CameraInfo): Triple<Float, Float, Float> =
+    runCatching {
+        val info = Camera2CameraInfo.from(cameraInfo)
+        val focal = info.getCameraCharacteristic(
+            CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS,
+        )?.firstOrNull() ?: 0f
+        val sensor = info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+        Triple(sensor?.width ?: 0f, sensor?.height ?: 0f, focal)
+    }.getOrDefault(Triple(0f, 0f, 0f))
+
 @Composable
 private fun CameraPreview(
     onReady: (CameraControl?, Float, Float, Float, ImageCapture?) -> Unit,
@@ -591,25 +607,9 @@ private fun CameraPreview(
 
                     // Dimensions physiques REELLES du capteur (mm, paysage) +
                     // focale (mm) — servent au calcul du FOV visible (FILL_CENTER).
-                    var physW = 0f
-                    var physH = 0f
-                    var focal = 0f
-                    runCatching {
-                        val info = Camera2CameraInfo.from(camera.cameraInfo)
-                        val focals = info.getCameraCharacteristic(
-                            CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS,
-                        )
-                        focal = focals?.firstOrNull() ?: 0f
-                        val sensor = info.getCameraCharacteristic(
-                            CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE,
-                        )
-                        if (sensor != null) {
-                            physW = sensor.width
-                            physH = sensor.height
-                        }
-                    }
+                    val (physW, physH, focal) = readSensorGeometry(camera.cameraInfo)
                     onReady(camera.cameraControl, physW, physH, focal, imageCapture)
-                    android.util.Log.e(
+                    android.util.Log.i(
                         "KEstCeQueCePic.CAM",
                         "physW=$physW physH=$physH focal=$focal mm",
                     )
