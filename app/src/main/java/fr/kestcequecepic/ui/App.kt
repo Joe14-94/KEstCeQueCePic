@@ -54,6 +54,18 @@ fun KApp() {
             )
         }
 
+        // Nouvelle version publiée (vérification opt-in) — après « Quoi de neuf ».
+        val updateNotice by vm.updateNotice.collectAsStateWithLifecycle()
+        if (whatsNew == null) {
+            updateNotice?.let { release ->
+                UpdateDialog(
+                    release = release,
+                    installedVersion = vm.installedVersion,
+                    onDismiss = { ignore -> vm.dismissUpdateNotice(ignore) },
+                )
+            }
+        }
+
         // Bouton RETOUR d'Android (audit v0.7.0 : il quittait l'app depuis
         // n'importe quel écran). Retour = écran parent ; sur la caméra, il
         // ferme d'abord la fiche ouverte, puis laisse le système quitter.

@@ -2,10 +2,12 @@
 
 ## Principe directeur
 
-Application « PeakFinder-like » **totalement hors-ligne** :
+Application « PeakFinder-like » **hors-ligne** :
 
-- l'APK ne demande **pas la permission INTERNET** → Android interdit tout accès
-  réseau à l'application elle-même comme à ses bibliothèques ;
+- aucun accès réseau par défaut. Depuis la v0.7.1, la permission INTERNET sert
+  UNIQUEMENT à la vérification de nouvelle version (`core/UpdateChecker.kt`),
+  désactivée par défaut : un GET anonyme vers l'API GitHub Releases, au plus
+  une fois par jour, sans position ni identifiant ;
 - aucune dépendance Google Play Services / Firebase / publicité ;
 - toutes les données (sommets, terrain) sont embarquées dans l'APK ;
 - pas de compte, pas d'analytique, `allowBackup=false` (aucune sauvegarde cloud).

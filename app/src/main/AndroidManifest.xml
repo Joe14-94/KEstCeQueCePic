@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Seules deux permissions : caméra et GPS (récepteur satellite, sans réseau).
-         VOLONTAIREMENT AUCUNE permission INTERNET : Android interdit tout accès
-         réseau à l'application, traçage impossible par construction. -->
+    <!-- Caméra et GPS (récepteur satellite, sans réseau).
+         INTERNET (v0.7.1) : UNIQUEMENT pour la vérification de nouvelle version,
+         désactivée par défaut (opt-in dans Réglages) — une requête GET anonyme vers
+         l'API publique GitHub Releases. Aucune autre connexion, aucun traceur. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- COARSE demandée aussi (audit) : sinon « localisation approximative » = plus de GPS du tout -->

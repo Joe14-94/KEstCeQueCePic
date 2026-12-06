@@ -15,7 +15,9 @@ import fr.kestcequecepic.core.HorizonComputer
 import fr.kestcequecepic.core.LocationTracker
 import fr.kestcequecepic.core.OrientationAngles
 import fr.kestcequecepic.core.Position
+import fr.kestcequecepic.core.ReleaseInfo
 import fr.kestcequecepic.core.SettingsKeys
+import fr.kestcequecepic.core.UpdateChecker
 import fr.kestcequecepic.core.WorldMagneticModel
 import fr.kestcequecepic.core.favoritesFromJson
 import fr.kestcequecepic.core.favoritesToJson
@@ -117,6 +119,82 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _whatsNew.value = null
     }
 
+    // --- Nouvelle version sur GitHub (opt-in, seul accès réseau de l'app) ---
+
+    sealed interface UpdateState {
+        data object Idle : UpdateState
+        data object Checking : UpdateState
+        data object UpToDate : UpdateState
+        data class Available(val release: ReleaseInfo) : UpdateState
+        data class Failed(val reason: String) : UpdateState
+    }
+
+    private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
+
+    /** Résultat de la dernière vérification (affiché dans Réglages). */
+    val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
+
+    private val _updateNotice = MutableStateFlow<ReleaseInfo?>(null)
+
+    /** Nouvelle version à signaler par une fenêtre au lancement (null = rien). */
+    val updateNotice: StateFlow<ReleaseInfo?> = _updateNotice.asStateFlow()
+
+    private val installedVersionName: String = packageInfo?.versionName ?: "0"
+
+    /**
+     * Vérifie la dernière release GitHub. [manual] = bouton « Vérifier maintenant » :
+     * ignore l'intervalle de 24 h et la version « ignorée ».
+     */
+    fun checkForUpdate(manual: Boolean) {
+        if (_updateState.value == UpdateState.Checking) return
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val prefs = app.settingsStore.data.first()
+            if (!manual) {
+                if (prefs[SettingsKeys.UPDATE_CHECK] != true) return@launch
+                val last = prefs[SettingsKeys.LAST_UPDATE_CHECK_MS] ?: 0L
+                if (System.currentTimeMillis() - last < UpdateChecker.AUTO_INTERVAL_MS) return@launch
+            }
+            _updateState.value = UpdateState.Checking
+            val result = withContext(Dispatchers.IO) { runCatching { UpdateChecker.fetchLatest() } }
+            result.onSuccess { release ->
+                app.settingsStore.edit { it[SettingsKeys.LAST_UPDATE_CHECK_MS] = System.currentTimeMillis() }
+                if (UpdateChecker.isNewer(release.versionName, installedVersionName)) {
+                    _updateState.value = UpdateState.Available(release)
+                    val dismissed = prefs[SettingsKeys.DISMISSED_UPDATE_TAG]
+                    if (manual || dismissed != release.tag) _updateNotice.value = release
+                } else {
+                    _updateState.value = UpdateState.UpToDate
+                }
+            }.onFailure { e ->
+                _updateState.value = UpdateState.Failed(
+                    if (e is java.io.IOException) "pas de connexion ou GitHub injoignable"
+                    else e.message ?: e.javaClass.simpleName,
+                )
+            }
+        }
+    }
+
+    fun setUpdateCheck(enabled: Boolean) {
+        viewModelScope.launch {
+            getApplication<Application>().settingsStore.edit { it[SettingsKeys.UPDATE_CHECK] = enabled }
+            if (enabled) checkForUpdate(manual = true) else _updateState.value = UpdateState.Idle
+        }
+    }
+
+    /** Ferme la fenêtre ; [ignoreThisVersion] = ne plus la signaler automatiquement. */
+    fun dismissUpdateNotice(ignoreThisVersion: Boolean) {
+        val release = _updateNotice.value ?: return
+        _updateNotice.value = null
+        if (ignoreThisVersion) {
+            viewModelScope.launch {
+                getApplication<Application>().settingsStore.edit {
+                    it[SettingsKeys.DISMISSED_UPDATE_TAG] = release.tag
+                }
+            }
+        }
+    }
+
     /** Vrai si le telephone possede un barometre. */
     val hasBaroSensor: Boolean = baro.hasSensor
 
@@ -215,6 +293,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val paceTerrainFactor: Double = 1.0,
         val etaOnTechnical: Boolean = false,
         val showTrails: Boolean = true,
+        val updateCheck: Boolean = false,
     )
 
     val settings: StateFlow<AppSettings> = app.settingsStore.data
@@ -236,6 +315,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 (p[SettingsKeys.PACE_TERRAIN] ?: 1f).toDouble(),
                 p[SettingsKeys.PACE_ETA_TECHNICAL] ?: false,
                 p[SettingsKeys.SHOW_TRAILS] ?: true,
+                p[SettingsKeys.UPDATE_CHECK] ?: false,
             )
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
@@ -946,7 +1026,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
-        // Detection de mise a jour 100 % hors-ligne : compare la version installee
+        // « Quoi de neuf » 100 % hors-ligne : compare la version installee
         // a la derniere vue. Si nouvelle version -> ecran « Quoi de neuf » avec
         // les ameliorations embarquees dans l'APK.
         viewModelScope.launch {
@@ -962,6 +1042,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 Changelog.versions.firstOrNull { it.versionCode == currentVersionCode }
                     ?.let { entry -> _whatsNew.value = entry to (lastSeen == 0) }
             }
+            // Nouvelle version publiée ? (uniquement si l'utilisateur l'a activé)
+            checkForUpdate(manual = false)
         }
     }
 }

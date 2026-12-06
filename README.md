@@ -1,6 +1,6 @@
 # KEstCeQueCePic
 
-Identifiez les sommets autour de vous — **100 % hors-ligne, zéro traceur**, dans l'esprit de PeakFinder.
+Identifiez les sommets autour de vous — **hors-ligne, zéro traceur**, dans l'esprit de PeakFinder.
 
 ## Licences
 
@@ -10,7 +10,7 @@ Identifiez les sommets autour de vous — **100 % hors-ligne, zéro traceur**, d
 - Terrain (livré v0.3) : tuiles Terrarium (AWS Open Data) = SRTM/GMTED2010 (domaine public) + EU-DEM en Europe (Contains modified Copernicus data).
 
 ## Promesses
-- **Pas de permission INTERNET** : Android interdit physiquement toute connexion réseau à l'app.
+- **Hors-ligne par défaut** : aucune connexion réseau. Seule exception, opt-in dans Réglages : « Me prévenir des nouvelles versions » (au plus une requête GET anonyme par jour vers l'API publique GitHub Releases, sans position ni identifiant).
 - Pas de publicité, pas d'analytique, pas de compte, pas de service Google.
 - Données embarquées dans l'APK : sommets d'Europe (OpenStreetMap, ODbL) + modèle de terrain (Copernicus DEM).
 

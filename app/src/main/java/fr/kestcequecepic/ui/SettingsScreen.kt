@@ -219,16 +219,42 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onDiagnostics: () -> Un
                 "Version installée : ${vm.installedVersion}",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Text(
-                "L'application ne peut pas vérifier d'elle-même : elle n'a pas la " +
-                    "permission INTERNET — c'est la garantie anti-traceur. Ce bouton ouvre " +
-                    "la page des versions dans votre navigateur ; si une version plus " +
-                    "récente y figure, téléchargez simplement son APK.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            val updateState by vm.updateState.collectAsStateWithLifecycle()
+            SettingSwitch(
+                label = "Me prévenir des nouvelles versions",
+                hint = "Désactivé par défaut. Une fois par jour au plus, l'application " +
+                    "interroge la page publique des versions sur GitHub (seul accès réseau " +
+                    "de l'application) : aucune position, aucun identifiant n'est envoyé, " +
+                    "rien ne se télécharge sans vous.",
+                checked = settings.updateCheck,
+                onCheckedChange = { vm.setUpdateCheck(it) },
             )
-            Button(onClick = { Changelog.openReleasesPage(context) }) {
-                Text("Vérifier les mises à jour")
+            Text(
+                when (val st = updateState) {
+                    AppViewModel.UpdateState.Idle -> ""
+                    AppViewModel.UpdateState.Checking -> "Vérification en cours…"
+                    AppViewModel.UpdateState.UpToDate -> "✓ Vous avez la dernière version."
+                    is AppViewModel.UpdateState.Available ->
+                        "Nouvelle version disponible : ${st.release.versionName}"
+                    is AppViewModel.UpdateState.Failed -> "Vérification impossible : ${st.reason}"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (updateState is AppViewModel.UpdateState.Available) {
+                    Color(0xFF7FD4A8)
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { vm.checkForUpdate(manual = true) },
+                    enabled = updateState != AppViewModel.UpdateState.Checking,
+                ) {
+                    Text("Vérifier maintenant")
+                }
+                TextButton(onClick = { Changelog.openReleasesPage(context) }) {
+                    Text("Page des versions")
+                }
             }
 
             SectionTitle("Données")

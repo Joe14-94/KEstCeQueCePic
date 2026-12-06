@@ -43,6 +43,9 @@ object Changelog {
                     "Tatras : zones vides dans la base précédente (erreur serveur ignorée). " +
                     "Base complète : 640 932 sentiers à < 150 m d'un sommet ou col nommé",
                 "Base sommets/cols complétée : 376 613 repères (+51 280), dont 32 666 cols",
+                "🔔 Nouvelle option « Me prévenir des nouvelles versions » (Réglages, " +
+                    "désactivée par défaut) : une fenêtre signale la version publiée sur GitHub. " +
+                    "C'est le seul accès réseau de l'app, anonyme et au plus une fois par jour",
                 "+ sentiers projetés sur le relief avec masquage, temps de marche prudent, " +
                     "bouton retour Android, alerte de calibration de la boussole",
             ),

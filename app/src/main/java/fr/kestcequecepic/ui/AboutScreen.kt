@@ -63,8 +63,10 @@ fun AboutScreen(onBack: () -> Unit) {
 
             SectionTitle("Vie privée")
             Body(
-                "Aucune connexion réseau : l'application ne demande même pas la " +
-                    "permission INTERNET, Android lui interdit physiquement d'accéder au réseau. " +
+                "Aucune connexion réseau par défaut : tout fonctionne hors-ligne (mode avion). " +
+                    "Seule exception, si vous l'activez dans Réglages : « Me prévenir des nouvelles " +
+                    "versions » interroge au plus une fois par jour la page publique GitHub, sans " +
+                    "envoyer ni position ni identifiant. " +
                     "Pas de traceur, pas de publicité, pas de compte : aucune donnée ne quitte " +
                     "jamais votre appareil.",
             )

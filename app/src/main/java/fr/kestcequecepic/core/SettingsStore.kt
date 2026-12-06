@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import fr.kestcequecepic.data.FavPoint
@@ -38,6 +39,9 @@ object SettingsKeys {
     val PERMISSIONS_ASKED = booleanPreferencesKey("permissions_asked")
     val LAST_SEEN_VERSION_CODE = intPreferencesKey("last_seen_version_code")
     val FAVORITES_JSON = stringPreferencesKey("favorites_json")
+    val UPDATE_CHECK = booleanPreferencesKey("update_check") // opt-in, desactive par defaut
+    val LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
+    val DISMISSED_UPDATE_TAG = stringPreferencesKey("dismissed_update_tag") // « ignorer cette version »
 }
 
 /** Enregistre la position manuelle (ou desactive son usage). */
