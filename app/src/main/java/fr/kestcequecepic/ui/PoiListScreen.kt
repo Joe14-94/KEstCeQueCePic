@@ -66,6 +66,9 @@ fun PoiListScreen(vm: AppViewModel, onBack: () -> Unit, onGoCamera: () -> Unit) 
     val angles by vm.angles.collectAsStateWithLifecycle()
     val cameraAz by vm.cameraAzimuthDeg.collectAsStateWithLifecycle()
 
+    // L'écart « à N° de la visée » exige des capteurs actifs (azimut figé avant).
+    SensorsWhileVisible(vm)
+
     // Import GPX via le sélecteur de fichiers (SAF, aucune permission).
     val importPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent(),

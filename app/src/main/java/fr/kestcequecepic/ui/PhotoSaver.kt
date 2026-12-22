@@ -12,17 +12,14 @@ import android.graphics.Typeface
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import fr.kestcequecepic.core.HorizonComputer
 import fr.kestcequecepic.core.OrientationAngles
-import fr.kestcequecepic.core.wrap180
+import fr.kestcequecepic.core.ScreenProjection
 import fr.kestcequecepic.data.MarkerKind
 import fr.kestcequecepic.data.PeakSight
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.max
 
 /**
@@ -152,8 +149,7 @@ object OverlayBitmapRenderer {
     ) {
         if (w <= 0f || h <= 0f) return
         val m = metrics
-        val pxPerDegX = (w / hFovDeg).toFloat()
-        val pxPerDegY = (h / vFovDeg).toFloat()
+        val proj = ScreenProjection(w, h, hFovDeg, vFovDeg, centerAz, centerEl)
 
         val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -171,7 +167,7 @@ object OverlayBitmapRenderer {
         }
 
         // --- Horizon ---
-        val horizonY = h / 2f - (0.0 - centerEl).toFloat() * pxPerDegY
+        val horizonY = if (proj.project(centerAz, 0.0)) proj.y else Float.NaN
         if (horizonY in -80f..(h + 80f)) {
             linePaint.color = 0x38FFFFFF
             linePaint.strokeWidth = w / 900f
@@ -179,11 +175,11 @@ object OverlayBitmapRenderer {
         }
 
         // --- Ruban de boussole ---
-        var az = ceil((centerAz - hFovDeg / 2.0) / 15.0) * 15.0
         textPaint.textSize = m.compassFontSizePx
         textPaint.color = 0xFFFFC178.toInt()
-        while (az <= centerAz + hFovDeg / 2.0) {
-            val x = w / 2f + wrap180(az - centerAz).toFloat() * pxPerDegX
+        for (az in compassTicks(proj)) {
+            if (!proj.project(az, centerEl) || proj.x !in 0f..w) continue
+            val x = proj.x
             val major = (((az % 90.0) + 360.0) % 360.0) == 0.0
             val tickH = if (major) h * 0.018f else h * 0.009f
             linePaint.color = if (major) 0xCCFFFFFF.toInt() else 0x59FFFFFF
@@ -201,48 +197,30 @@ object OverlayBitmapRenderer {
                     canvas.drawText(label, x, tickH + m.compassFontSizePx * 1.3f, textPaint)
                 }
             }
-            az += 15.0
         }
 
         // --- Silhouette du terrain ---
         if (horizonAngles != null) {
-            val path = android.graphics.Path()
-            var started = false
-            var x = 0f
-            val step = 6f
-            while (x <= w) {
-                val azHere = centerAz + ((x - w / 2f) / pxPerDegX.toDouble())
-                val elDeg = Math.toDegrees(HorizonComputer.angleAtInterp(horizonAngles, azHere).toDouble())
-                val y = h / 2f - (elDeg - centerEl).toFloat() * pxPerDegY
-                if (y.isFinite()) {
-                    if (started) path.lineTo(x, y) else { path.moveTo(x, y); started = true }
+            val pts = proj.ridge(horizonAngles)
+            if (pts.size >= 4) {
+                val ridge = android.graphics.Path().apply {
+                    moveTo(pts[0], pts[1])
+                    for (i in 2 until pts.size step 2) lineTo(pts[i], pts[i + 1])
                 }
-                x += step
-            }
-            if (started) {
-                path.lineTo(w, h)
-                path.lineTo(0f, h)
-                path.close()
-                val fillPaint = Paint().apply { color = 0x14000000; isAntiAlias = true }
-                canvas.drawPath(path, fillPaint)
-                val strokePath = android.graphics.Path()
-                var sx = 0f
-                var sStarted = false
-                while (sx <= w) {
-                    val azHere = centerAz + ((sx - w / 2f) / pxPerDegX.toDouble())
-                    val elDeg = Math.toDegrees(HorizonComputer.angleAtInterp(horizonAngles, azHere).toDouble())
-                    val y = h / 2f - (elDeg - centerEl).toFloat() * pxPerDegY
-                    if (y.isFinite()) {
-                        if (sStarted) strokePath.lineTo(sx, y) else { strokePath.moveTo(sx, y); sStarted = true }
-                    }
-                    sx += step
+                val mass = android.graphics.Path(ridge).apply {
+                    lineTo(pts[pts.size - 2], h * 2f)
+                    lineTo(pts[0], h * 2f)
+                    close()
                 }
-                val silhouettePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    color = 0x73FFFFFF.toInt()
-                    strokeWidth = w / 500f
-                }
-                canvas.drawPath(strokePath, silhouettePaint)
+                canvas.drawPath(mass, Paint().apply { color = 0x14000000; isAntiAlias = true })
+                canvas.drawPath(
+                    ridge,
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.STROKE
+                        color = 0x73FFFFFF
+                        strokeWidth = w / 500f
+                    },
+                )
             }
         }
 
@@ -250,10 +228,10 @@ object OverlayBitmapRenderer {
         val occupied = ArrayList<RectF>(sights.size)
         for (sight in sights) {
             if (sight.visibility == fr.kestcequecepic.data.Visibility.HIDDEN) continue
-            val dx = wrap180(sight.azDeg - centerAz)
-            if (abs(dx) > hFovDeg / 2.0 + 6.0) continue
-            val px = w / 2f + dx.toFloat() * pxPerDegX
-            val py = h / 2f - (sight.elDeg - centerEl).toFloat() * pxPerDegY
+            if (!proj.mayBeVisible(sight.azDeg) || !proj.project(sight.azDeg, sight.elDeg)) continue
+            val px = proj.x
+            val py = proj.y
+            if (px !in -w * SIDE_MARGIN..w * (1f + SIDE_MARGIN)) continue
             if (py !in -60f..(h + 60f)) continue
 
             val sub = subText(sight)

@@ -17,13 +17,76 @@ import kotlin.math.tan
  * - TECHNICAL : > 40° (escalade / hors sentier) -> l'ETA n'est PAS affiché
  *   (ou affiché avec avertissement selon le réglage utilisateur).
  *
- * NB : c'est une approximation "ligne droite" — le vrai tracé du sentier est
- * inconnu hors-ligne (sauf si on embarque les ways proches des repères,
- * prévu en v2 du pipeline). La pente max reste un bon filtre anti-escalade.
+ * NB : la pente seule NE SUFFIT PAS à écarter l'escalade. À ~460 m/pixel, le
+ * Mont Aiguille ressort à moins de 20° et 83 % des sommets alpins de plus de
+ * 3000 m passent pour des sentiers. [assess] n'annonce donc un accès à pied que
+ * si un sentier coté arrive au repère ; sinon l'accès est dit INCONNU.
  */
 object Accessibility {
 
     enum class Level { TRAIL, DIFFICULT, TECHNICAL }
+
+    /** Accès au repère, tel qu'annoncé à l'utilisateur. */
+    enum class Access {
+        /** Un sentier coté T1 à T3 arrive au repère, sans pente raide détectée. */
+        HIKING,
+
+        /** Sentier coté T1 à T3, mais pente de 30 à 40° près du repère. */
+        STEEP,
+
+        /** Un sentier arrive au repère, difficulté non renseignée. */
+        UNRATED_TRAIL,
+
+        /** Aucun sentier de la base n'arrive au repère. */
+        NO_TRAIL,
+
+        /** Sentier alpin (T4 à T6), pente > 40°, ou haute montagne sans sentier. */
+        TECHNICAL,
+    }
+
+    /** Un sentier « arrive au repère » s'il passe à moins de cette distance. */
+    const val TRAIL_AT_SUMMIT_M = 60.0
+
+    /** Au-dessus, un repère sans aucun sentier est présumé technique (choix de prudence). */
+    const val NO_TRAIL_TECHNICAL_ELE_M = 2500
+
+    /**
+     * @param trailsAtSummit niveaux des sentiers arrivant au repère (vide = aucun)
+     */
+    fun assess(slope: Level, trailsAtSummit: List<SacLevel>, eleM: Int): Access {
+        // Plusieurs voies : la plus facile des voies COTÉES (voie normale).
+        val easiest = trailsAtSummit.filter { it != SacLevel.UNKNOWN }.minOrNull()
+        return when {
+            slope == Level.TECHNICAL -> Access.TECHNICAL
+            easiest != null && easiest >= SacLevel.T4 -> Access.TECHNICAL
+            easiest != null -> if (slope == Level.DIFFICULT) Access.STEEP else Access.HIKING
+            trailsAtSummit.isNotEmpty() -> Access.UNRATED_TRAIL
+            slope == Level.DIFFICULT || eleM >= NO_TRAIL_TECHNICAL_ELE_M -> Access.TECHNICAL
+            else -> Access.NO_TRAIL
+        }
+    }
+
+    /** Distance (m) d'un point à une polyligne [(lat, lon)], plan tangent local. */
+    fun distanceToTrailM(lat: Double, lon: Double, points: List<Pair<Double, Double>>): Double {
+        val kx = 111320.0 * cos(Math.toRadians(lat))
+        var best = Double.MAX_VALUE
+        var px = 0.0
+        var py = 0.0
+        points.forEachIndexed { i, (la, lo) ->
+            val x = (lo - lon) * kx
+            val y = (la - lat) * 111320.0
+            val dx = if (i == 0) 0.0 else x - px
+            val dy = if (i == 0) 0.0 else y - py
+            val len2 = dx * dx + dy * dy
+            val t = if (len2 == 0.0) 0.0 else ((x * dx + y * dy) / len2).coerceIn(0.0, 1.0)
+            val cx = x - t * dx
+            val cy = y - t * dy
+            best = minOf(best, sqrt(cx * cx + cy * cy))
+            px = x
+            py = y
+        }
+        return best
+    }
 
     data class Profile(
         val level: Level,

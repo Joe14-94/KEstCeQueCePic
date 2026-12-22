@@ -21,15 +21,14 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import fr.kestcequecepic.core.HorizonComputer
 import fr.kestcequecepic.core.OrientationAngles
-import fr.kestcequecepic.core.wrap180
+import fr.kestcequecepic.core.ScreenProjection
 import fr.kestcequecepic.data.MarkerKind
 import fr.kestcequecepic.data.PeakKind
 import fr.kestcequecepic.data.PeakSight
 import fr.kestcequecepic.data.Visibility
-import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 
@@ -112,9 +111,7 @@ private fun measureCached(measurer: TextMeasurer, text: String, style: TextStyle
  * l'appelant (altitude d'abord) : les sommets majeurs gagnent la place,
  * l'anti-chevauchement saute les suivants.
  *
- * Echelles SEPIPEES : azimuth en px/deg horizontal, elevation en px/deg
- * VERTICAL (vFOV ~40-45 deg en portrait) — un seul et meme px/deg pour les
- * deux axes ecrasait les elevations d'un facteur ~3,2 (retour terrain v0.4.3).
+ * Position ecran : projection perspective, voir [ScreenProjection].
  */
 fun layoutPeaks(
     w: Float,
@@ -126,17 +123,16 @@ fun layoutPeaks(
     m: OverlayMetrics,
 ): List<PeakLayout> {
     if (w <= 0f || h <= 0f) return emptyList()
-    val pxPerDegX = (w / m.hFovDeg).toFloat()
-    val pxPerDegY = (h / m.vFovDeg).toFloat()
+    val proj = ScreenProjection(w, h, m.hFovDeg, m.vFovDeg, centerAz, centerEl)
     val occupied = ArrayList<Rect>(sights.size)
     val out = ArrayList<PeakLayout>(sights.size)
 
     for (sight in sights) {
         if (sight.visibility == Visibility.HIDDEN) continue // fortement masqué : invisible
-        val dx = wrap180(sight.azDeg - centerAz)
-        if (abs(dx) > m.hFovDeg / 2.0 + 6.0) continue
-        val px = w / 2f + dx.toFloat() * pxPerDegX
-        val py = h / 2f - (sight.elDeg - centerEl).toFloat() * pxPerDegY
+        if (!proj.mayBeVisible(sight.azDeg) || !proj.project(sight.azDeg, sight.elDeg)) continue
+        val px = proj.x
+        val py = proj.y
+        if (px !in -w * SIDE_MARGIN..w * (1f + SIDE_MARGIN)) continue
         if (py !in -60f..(h + 60f)) continue
 
         val nameLayout = measureCached(measurer, sight.displayName, m.nameStyle)
@@ -169,6 +165,17 @@ fun layoutPeaks(
         )
     }
     return out
+}
+
+/** Marge laterale (fraction de la largeur) : une etiquette part a droite de son repere. */
+internal const val SIDE_MARGIN = 0.17f
+
+/** Azimuts des graduations de boussole (tous les 15 deg) autour de la visee. */
+internal fun compassTicks(proj: ScreenProjection): List<Double> {
+    val half = min(proj.azHalfRangeDeg, 90.0)
+    val first = ceil((proj.centerAzDeg - half) / 15.0).toInt()
+    val last = floor((proj.centerAzDeg + half) / 15.0).toInt()
+    return (first..last).map { it * 15.0 }
 }
 
 /** Sous-ligne d'etiquette : altitude · dénivelé · distance · type. */
@@ -272,11 +279,10 @@ fun PeakOverlay(
         // Le tangage du capteur est negatif quand on vise vers le haut.
         val centerEl = -angles.pitchDeg
         val m = metrics
-        val pxPerDegX = (w / m.hFovDeg).toFloat()
-        val pxPerDegY = (h / m.vFovDeg).toFloat()
+        val proj = ScreenProjection(w, h, m.hFovDeg, m.vFovDeg, centerAz, centerEl)
 
-        // --- Ligne d'horizon (elevation 0 deg) ---
-        val horizonY = h / 2f - (0.0 - centerEl).toFloat() * pxPerDegY
+        // --- Ligne d'horizon (elevation 0 deg) : droite en perspective ---
+        val horizonY = if (proj.project(centerAz, 0.0)) proj.y else Float.NaN
         if (horizonY in -80f..(h + 80f)) {
             drawLine(
                 color = Color.White.copy(alpha = 0.22f),
@@ -287,9 +293,9 @@ fun PeakOverlay(
         }
 
         // --- Ruban de boussole : graduations tous les 15 deg ---
-        var az = ceil((centerAz - m.hFovDeg / 2.0) / 15.0) * 15.0
-        while (az <= centerAz + m.hFovDeg / 2.0) {
-            val x = w / 2f + wrap180(az - centerAz).toFloat() * pxPerDegX
+        for (az in compassTicks(proj)) {
+            if (!proj.project(az, centerEl) || proj.x !in 0f..w) continue
+            val x = proj.x
             val major = (((az % 90.0) + 360.0) % 360.0) == 0.0
             val tickH = (if (major) 14.dp else 7.dp).toPx()
             drawLine(
@@ -322,57 +328,25 @@ fun PeakOverlay(
                     )
                 }
             }
-            az += 15.0
         }
 
         // --- Silhouette du terrain (M2) : profil d'horizon réel ---
-        // NB : les angles du calculateur sont en RADIANS — convertir en
-        // degrés avant le dessin (bug v0.3.0-v0.4.0 : silhouette écrasée
-        // 57× trop près de la ligne d'horizon).
         horizon?.let { hz ->
-            val path = Path()
-            var started = false
-            var x = 0f
-            val step = 6f
-            while (x <= w) {
-                val azHere = centerAz + ((x - w / 2f) / pxPerDegX.toDouble())
-                val elDeg = Math.toDegrees(HorizonComputer.angleAtInterp(hz, azHere).toDouble())
-                val y = h / 2f - (elDeg - centerEl).toFloat() * pxPerDegY
-                // Skia plante sur toute coordonnée non finie — garde-fou.
-                if (!y.isFinite() || !x.isFinite()) break
-                if (!started) {
-                    path.moveTo(x, y)
-                    started = true
-                } else {
-                    path.lineTo(x, y)
+            val pts = proj.ridge(hz)
+            if (pts.size >= 4) {
+                val stroke = Path().apply {
+                    moveTo(pts[0], pts[1])
+                    for (i in 2 until pts.size step 2) lineTo(pts[i], pts[i + 1])
                 }
-                x += step
-            }
-            if (started) {
                 // Masse du relief légèrement assombrie sous la silhouette :
                 // rend la ligne LISIBLE contre le paysage (style PeakFinder).
-                path.lineTo(w, h)
-                path.lineTo(0f, h)
-                path.close()
-                drawPath(path = path, color = Color(0x14000000))
-                // Tracé de la crête lui-même
-                val stroke = Path()
-                var sx = 0f
-                var sStarted = false
-                while (sx <= w) {
-                    val azHere = centerAz + ((sx - w / 2f) / pxPerDegX.toDouble())
-                    val elDeg = Math.toDegrees(HorizonComputer.angleAtInterp(hz, azHere).toDouble())
-                    val y = h / 2f - (elDeg - centerEl).toFloat() * pxPerDegY
-                    if (y.isFinite()) {
-                        if (!sStarted) {
-                            stroke.moveTo(sx, y)
-                            sStarted = true
-                        } else {
-                            stroke.lineTo(sx, y)
-                        }
-                    }
-                    sx += step
+                val mass = Path().apply {
+                    addPath(stroke)
+                    lineTo(pts[pts.size - 2], h * 2f)
+                    lineTo(pts[0], h * 2f)
+                    close()
                 }
+                drawPath(path = mass, color = Color(0x14000000))
                 drawPath(
                     path = stroke,
                     color = Color(0x73FFFFFF),
@@ -386,25 +360,20 @@ fun PeakOverlay(
         // les points. Le tracé est COUPÉ (et non relié) quand un point sort du
         // champ, est masqué par le relief ou saute de l'autre côté du nord.
         if (trails.isNotEmpty()) {
-            val halfFov = m.hFovDeg / 2.0 + 5.0
             val paths = HashMap<fr.kestcequecepic.core.SacLevel, Path>()
             for (trail in trails) {
                 val path = paths.getOrPut(trail.level) { Path() }
                 var penDown = false
-                var prevDx = 0.0
                 for (i in trail.azDeg.indices) {
-                    val dx = wrap180(trail.azDeg[i] - centerAz)
-                    val usable = trail.visible[i] && abs(dx) <= halfFov &&
-                        (!penDown || abs(dx - prevDx) < 30.0)
+                    val azPt = trail.azDeg[i].toDouble()
+                    val usable = trail.visible[i] && proj.mayBeVisible(azPt) &&
+                        proj.project(azPt, trail.elDeg[i].toDouble())
                     if (!usable) {
                         penDown = false
                         continue
                     }
-                    val px = w / 2f + dx.toFloat() * pxPerDegX
-                    val py = h / 2f - (trail.elDeg[i] - centerEl).toFloat() * pxPerDegY
-                    if (penDown) path.lineTo(px, py) else path.moveTo(px, py)
+                    if (penDown) path.lineTo(proj.x, proj.y) else path.moveTo(proj.x, proj.y)
                     penDown = true
-                    prevDx = dx
                 }
             }
             val trailStroke = Stroke(

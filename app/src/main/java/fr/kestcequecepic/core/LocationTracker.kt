@@ -9,6 +9,7 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationCompat
 import androidx.core.location.altitude.AltitudeConverterCompat
@@ -58,10 +59,18 @@ class LocationTracker(private val context: Context) {
     companion object {
         const val MAX_FIX_AGE_MS = 60_000L
         const val MAX_FIX_ACCURACY_M = 100f
+
+        /**
+         * Âge du fix sur l'horloge MONOTONE du téléphone. L'heure affichée peut
+         * être fausse (réglage manuel, hors réseau) : en avance de plus d'une
+         * minute, elle faisait rejeter tous les fixes GPS (v0.7.1).
+         */
+        fun isFresh(nowElapsedNs: Long, fixElapsedNs: Long): Boolean =
+            nowElapsedNs - fixElapsedNs <= MAX_FIX_AGE_MS * 1_000_000L
     }
 
     private fun accept(location: Location): Boolean =
-        System.currentTimeMillis() - location.time <= MAX_FIX_AGE_MS &&
+        isFresh(SystemClock.elapsedRealtimeNanos(), location.elapsedRealtimeNanos) &&
             (!location.hasAccuracy() || location.accuracy <= MAX_FIX_ACCURACY_M)
 
     /**

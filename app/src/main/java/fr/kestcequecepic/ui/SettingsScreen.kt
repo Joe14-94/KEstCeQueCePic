@@ -134,7 +134,8 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onDiagnostics: () -> Un
             }
             SettingSwitch(
                 label = "Afficher le temps même si accès technique",
-                hint = "Par défaut, pas de temps estimé en escalade (>40°).",
+                hint = "Par défaut, pas de temps estimé si l'accès est alpin (T4 et plus), très raide, " +
+                    "ou sans sentier connu au-dessus de 2 500 m.",
                 checked = settings.etaOnTechnical,
                 onCheckedChange = { vm.setEtaOnTechnical(it) },
             )

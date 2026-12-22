@@ -3,6 +3,7 @@ package fr.kestcequecepic.core
 import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.ln
 import kotlin.math.sin
 import kotlin.math.sin as sinr
 
@@ -41,8 +42,15 @@ object HorizonComputer {
      * DEM. Avant, seule la crête était ancrée : avec une position manuelle sans
      * altitude, les sommets étaient vus depuis 0 m (+17° de trop à 4 km).
      */
-    fun anchorAltitudeM(declaredM: Double, demGroundM: Double?): Double =
-        if (demGroundM == null || declaredM > demGroundM - MAX_BELOW_DEM_M) declaredM else demGroundM
+    fun anchorAltitudeM(declaredM: Double, demGroundM: Double?): Double = when {
+        demGroundM == null -> declaredM
+        // 0 exactement = « non renseignée » (champ vide, fix GPS sans altitude).
+        // Sans ce cas, un sol sous 600 m passait le test de plausibilité et la
+        // vue était calculée depuis 0 m (v0.7.1). Au bord de la mer, DEM ≈ 0.
+        declaredM == 0.0 -> demGroundM
+        declaredM > demGroundM - MAX_BELOW_DEM_M -> declaredM
+        else -> demGroundM
+    }
 
     /** Lissage du profil final : moyenne glissante sur ±[SMOOTH_RADIUS] bacs. */
     private const val SMOOTH_RADIUS = 2
@@ -58,8 +66,49 @@ object HorizonComputer {
         obsLonDeg: Double,
         obsAltM: Double,
         dMaxM: Double = D_MAX,
-    ): FloatArray {
+    ): FloatArray = computeProfile(sampler, obsLatDeg, obsLonDeg, obsAltM, dMaxM).line
+
+    /**
+     * Relief vu depuis un point : la ligne de crête, et pour chaque azimut
+     * l'angle MAX du relief déjà franchi à chaque distance.
+     *
+     * La crête seule ne suffit pas à dire si un sommet est masqué : elle contient
+     * aussi le relief situé DERRIÈRE lui (v0.7.1 : 26 % des repères visibles
+     * cachés à tort sur 6 sites simulés).
+     */
+    class Profile(
+        /** Ligne de crête lissée (radians par azimut de 0,5°). */
+        val line: FloatArray,
+        private val cumMax: Array<FloatArray>,
+    ) {
+        /** Angle max (deg) du relief DEVANT un point ; -90 si aucun relief échantillonné. */
+        fun maxBeforeDeg(azDeg: Double, distM: Double): Double {
+            // Le dernier pixel (~460 m) avant le repère est sa propre pente.
+            val limit = distM - OWN_SLOPE_M
+            if (limit < D_START) return -90.0
+            val steps = cumMax[0].size
+            val k = (ln(limit / D_START) / ln(D_GROWTH) + 1e-9).toInt().coerceIn(0, steps - 1)
+            val pos = wrap360(azDeg) / AZ_STEP_DEG
+            val i0 = pos.toInt() % AZ_COUNT
+            val frac = pos - pos.toInt()
+            val rad = cumMax[i0][k] * (1.0 - frac) + cumMax[(i0 + 1) % AZ_COUNT][k] * frac
+            return Math.toDegrees(rad)
+        }
+    }
+
+    private const val OWN_SLOPE_M = 800.0
+
+    fun computeProfile(
+        sampler: (Double, Double) -> Double,
+        obsLatDeg: Double,
+        obsLonDeg: Double,
+        obsAltM: Double,
+        dMaxM: Double = D_MAX,
+    ): Profile {
         val horizon = FloatArray(AZ_COUNT)
+        val steps = generateSequence(D_START) { it * D_GROWTH }.takeWhile { it <= dMaxM }.count()
+            .coerceAtLeast(1)
+        val cumMax = Array(AZ_COUNT) { FloatArray(steps) { BEST_INIT.toFloat() } }
         val latRad = Math.toRadians(obsLatDeg)
         val sinLat = sinr(latRad)
         val cosLat = cos(latRad)
@@ -71,6 +120,7 @@ object HorizonComputer {
 
             var best = BEST_INIT
             var d = D_START
+            var k = 0
             while (d <= dMaxM) {
                 val delta = d / EARTH_R
                 val cosDelta = cos(delta)
@@ -88,6 +138,7 @@ object HorizonComputer {
                 val drop = d * d / (2.0 * R_EFF)
                 val angle = atan2(h - obsAltM - drop, d)
                 if (angle > best) best = angle
+                cumMax[i][k++] = best.toFloat()
                 d *= D_GROWTH
             }
             horizon[i] = best.toFloat()
@@ -98,14 +149,14 @@ object HorizonComputer {
             val smoothed = FloatArray(AZ_COUNT)
             for (i in 0 until AZ_COUNT) {
                 var sum = 0f
-                for (k in -SMOOTH_RADIUS..SMOOTH_RADIUS) {
-                    sum += horizon[(i + k + AZ_COUNT) % AZ_COUNT]
+                for (o in -SMOOTH_RADIUS..SMOOTH_RADIUS) {
+                    sum += horizon[(i + o + AZ_COUNT) % AZ_COUNT]
                 }
                 smoothed[i] = sum / (2 * SMOOTH_RADIUS + 1)
             }
-            return smoothed
+            return Profile(smoothed, cumMax)
         }
-        return horizon
+        return Profile(horizon, cumMax)
     }
 
     /** Angle d'horizon au bac le plus proche pour un azimut (deg). */

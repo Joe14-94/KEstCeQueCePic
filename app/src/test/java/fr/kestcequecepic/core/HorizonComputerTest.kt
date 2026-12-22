@@ -44,6 +44,34 @@ class HorizonComputerTest {
     }
 
     @Test
+    fun `une crete plus haute derriere un sommet ne le masque pas`() {
+        // Au nord : colline de 500 m à 5 km, mur de 3000 m à 20 km ; observateur à 0 m.
+        val p = HorizonComputer.computeProfile(
+            { lat, _ ->
+                val north = (lat - 45.0) * 111195.0
+                when {
+                    north in 4_700.0..5_300.0 -> 500.0
+                    north in 19_000.0..21_000.0 -> 3000.0
+                    else -> 0.0
+                }
+            },
+            45.0, 6.0, 0.0,
+        )
+        val crest = Math.toDegrees(HorizonComputer.angleAt(p.line, 0.0).toDouble())
+        val hill = Math.toDegrees(HorizonComputer.apparentElevationRad(500.0, 0.0, 5_000.0))
+        assertTrue("la crête ($crest) dépasse la colline ($hill)", crest > hill + 1.5)
+        // La colline est devant : rien ne la cache.
+        assertTrue(p.maxBeforeDeg(0.0, 5_000.0) < hill)
+        // Un point bas entre les deux est, lui, caché par la colline.
+        val low = Math.toDegrees(HorizonComputer.apparentElevationRad(300.0, 0.0, 10_000.0))
+        assertTrue(p.maxBeforeDeg(0.0, 10_000.0) > low + 1.5)
+        // Trop près pour que le DEM se prononce.
+        assertTrue(p.maxBeforeDeg(0.0, 1_500.0) <= -90.0)
+        // Rebouclage au nord.
+        assertEquals(p.maxBeforeDeg(0.0, 10_000.0), p.maxBeforeDeg(360.0, 10_000.0), 1e-9)
+    }
+
+    @Test
     fun `angleAt reboucle les azimuts`() {
         val h = FloatArray(HorizonComputer.AZ_COUNT) { it.toFloat() }
         assertEquals(h[0], HorizonComputer.angleAt(h, 360.0))
@@ -69,6 +97,8 @@ class HorizonComputerTest {
         // Altitude plausible (GPS, saisie) : elle prime sur le DEM lissé.
         assertEquals(1420.0, HorizonComputer.anchorAltitudeM(1420.0, 1415.0), 1e-9)
         assertEquals(1000.0, HorizonComputer.anchorAltitudeM(1000.0, 1415.0), 1e-9)
+        // Sol sous 600 m (Lyon) : 0 m restait « plausible » en v0.7.1.
+        assertEquals(266.0, HorizonComputer.anchorAltitudeM(0.0, 266.0), 1e-9)
         // Pas de DEM : on garde l'altitude déclarée.
         assertEquals(0.0, HorizonComputer.anchorAltitudeM(0.0, null), 1e-9)
     }

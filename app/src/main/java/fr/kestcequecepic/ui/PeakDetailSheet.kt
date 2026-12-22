@@ -24,6 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import fr.kestcequecepic.core.Accessibility.Access
+import fr.kestcequecepic.core.SacLevel
 import fr.kestcequecepic.core.wrap180
 import fr.kestcequecepic.data.PeakKind
 import fr.kestcequecepic.data.PeakSight
@@ -106,26 +108,9 @@ fun PeakDetailSheet(
                 // Libellés PRUDENTS (audit v0.7.0) : l'estimation suit la ligne
                 // droite sur un terrain à ~460 m/pixel. Elle ne connaît ni les
                 // sentiers réels, ni les falaises, ni les glaciers.
-                when (eta.accessLevel) {
-                    fr.kestcequecepic.core.Accessibility.Level.TRAIL ->
-                        DetailRow(
-                            "Temps indicatif (ligne droite)",
-                            eta.etaText ?: "—",
-                        )
-                    fr.kestcequecepic.core.Accessibility.Level.DIFFICULT ->
-                        DetailRow(
-                            "Pente près du repère",
-                            "raide (~${"%.0f".format(eta.maxSlopeDeg)}°)" +
-                                (eta.etaText?.let { " · temps indicatif ~$it" } ?: ""),
-                        )
-                    fr.kestcequecepic.core.Accessibility.Level.TECHNICAL ->
-                        DetailRow(
-                            "Pente près du repère",
-                            "⚠ très raide (~${"%.0f".format(eta.maxSlopeDeg)}°) — " +
-                                "terrain probablement technique" +
-                                (eta.etaText?.let { " · temps indicatif ~$it" } ?: ""),
-                        )
-                }
+                val (accessText, warn) = accessLabel(eta.access, eta.sacLevel, eta.maxSlopeDeg)
+                DetailRow("Accès", accessText, if (warn) Color(0xFFFFC178) else Color.Unspecified)
+                eta.etaText?.let { DetailRow("Temps indicatif (ligne droite)", it) }
                 if (eta.dPlusM > 0 || eta.dMinusM > 0) {
                     DetailRow(
                         "Dénivelés (ligne droite)",
@@ -190,8 +175,20 @@ fun PeakDetailSheet(
     }
 }
 
+/** Texte d'accès, et vrai s'il s'agit d'un avertissement. */
+internal fun accessLabel(access: Access, sac: SacLevel, slopeDeg: Double): Pair<String, Boolean> =
+    when (access) {
+        Access.HIKING -> "sentier coté $sac" to false
+        Access.STEEP -> "⚠ sentier coté $sac, pente raide (~%.0f°)".format(slopeDeg) to true
+        Access.UNRATED_TRAIL -> "⚠ tracé de difficulté inconnue" to true
+        Access.NO_TRAIL -> "⚠ aucun sentier connu jusqu'ici" to true
+        Access.TECHNICAL ->
+            if (sac >= SacLevel.T4) "⚠ itinéraire alpin coté $sac" to true
+            else "⚠ probablement technique" to true
+    }
+
 @Composable
-private fun DetailRow(label: String, value: String) {
+private fun DetailRow(label: String, value: String, valueColor: Color = Color.Unspecified) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -206,6 +203,7 @@ private fun DetailRow(label: String, value: String) {
         )
         Text(
             value,
+            color = valueColor,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
         )

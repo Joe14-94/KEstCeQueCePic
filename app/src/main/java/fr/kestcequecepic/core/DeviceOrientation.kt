@@ -113,8 +113,6 @@ class DeviceOrientation(context: Context) {
 
     private val listener = object : SensorEventListener {
         private val rotation = FloatArray(9)
-        private val remapped = FloatArray(9)
-        private val orientation = FloatArray(3)
 
         // Filtre médian sur l'azimut (anti-pics du magnétomètre en intérieur,
         // retour terrain : « la boussole se déplace alors que le téléphone est fixe »).
@@ -129,22 +127,10 @@ class DeviceOrientation(context: Context) {
             lastAcceptNs = now
 
             SensorManager.getRotationMatrixFromVector(rotation, event.values)
-            // Remappage selon l'orientation de l'ecran (table standard des
-            // applications boussole-camera).
-            val (axisX, axisY) = when (displayRotation) {
-                Surface.ROTATION_90 -> SensorManager.AXIS_Y to SensorManager.AXIS_MINUS_Z
-                Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Z
-                Surface.ROTATION_270 -> SensorManager.AXIS_MINUS_Y to SensorManager.AXIS_Z
-                else -> SensorManager.AXIS_X to SensorManager.AXIS_Z
-            }
-            if (!SensorManager.remapCoordinateSystem(rotation, axisX, axisY, remapped)) {
-                return
-            }
-            SensorManager.getOrientation(remapped, orientation)
-
-            val az = Math.toDegrees(orientation[0].toDouble())
-            val pitch = Math.toDegrees(orientation[1].toDouble())
-            val roll = Math.toDegrees(orientation[2].toDouble())
+            val raw = CameraAngles.compute(rotation, displayRotation)
+            val az = raw.azimuthDeg
+            val pitch = raw.pitchDeg
+            val roll = raw.rollDeg
 
             // Filtre médian sur l'azimut (les pics isolés sont écartés).
             azWindow.addLast(az)

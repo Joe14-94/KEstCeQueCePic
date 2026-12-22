@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.datastore.preferences.core.edit
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.kestcequecepic.AppViewModel
@@ -169,6 +170,18 @@ fun CameraScreen(
             }
         }
     }
+    // Retour dans l'app : autorisations peut-être changées dans les réglages
+    // Android. Sans relecture, caméra noire et GPS muet jusqu'au redémarrage.
+    LifecycleResumeEffect(Unit) {
+        val cameraNow = hasPermission(context, Manifest.permission.CAMERA)
+        val locationNow = hasPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
+        if (locationNow != locationGranted) vm.permissionTick.value++
+        cameraGranted = cameraNow
+        locationGranted = locationNow
+        if (locationNow) showCoarseOnly = false
+        if (cameraNow && locationNow) showPermissionSettings = false
+        onPauseOrDispose { }
+    }
     fun openAppSettings() {
         runCatching {
             context.startActivity(
@@ -188,7 +201,7 @@ fun CameraScreen(
                     "Vous avez autorisé la localisation approximative (à quelques " +
                         "kilomètres près) : le GPS reste éteint et les sommets ne peuvent " +
                         "pas être placés. Autorisez la « position exacte » — elle ne quitte " +
-                        "jamais le téléphone (aucun accès Internet). Sinon, utilisez la " +
+                        "jamais le téléphone. Sinon, utilisez la " +
                         "position manuelle.",
                 )
             },
@@ -271,17 +284,9 @@ fun CameraScreen(
     val isLandscape =
         configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-    // Reglages ecran : garder allume + luminosite max (restaures en sortie).
-    DisposableEffect(Unit) {
-        // Capteurs + GPS + ancrage baro actifs UNIQUEMENT sur la vue caméra.
-        vm.startOrientation()
-        vm.startBaroAnchor()
-        onDispose {
-            vm.stopOrientation()
-            vm.stopBaroAnchor()
-        }
-    }
+    SensorsWhileVisible(vm, withBaroAnchor = true)
 
+    // Reglages ecran : garder allume + luminosite max (restaures en sortie).
     DisposableEffect(settings.keepScreenOn, settings.maxBrightness) {
         val window = (context as? Activity)?.window
         val oldBrightness = window?.attributes?.screenBrightness

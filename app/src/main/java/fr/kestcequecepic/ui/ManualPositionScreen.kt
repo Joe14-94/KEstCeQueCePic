@@ -109,7 +109,7 @@ fun ManualPositionScreen(vm: AppViewModel, onBack: () -> Unit) {
             OutlinedTextField(
                 value = alt,
                 onValueChange = { alt = it },
-                label = { Text("Altitude (m)") },
+                label = { Text("Altitude (m) — vide : niveau du sol") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),

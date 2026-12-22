@@ -16,6 +16,7 @@ import fr.kestcequecepic.core.LocationTracker
 import fr.kestcequecepic.core.OrientationAngles
 import fr.kestcequecepic.core.Position
 import fr.kestcequecepic.core.ReleaseInfo
+import fr.kestcequecepic.core.SacLevel
 import fr.kestcequecepic.core.SettingsKeys
 import fr.kestcequecepic.core.UpdateChecker
 import fr.kestcequecepic.core.WorldMagneticModel
@@ -425,7 +426,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     data class EtaInfo(
         val etaText: String?,
-        val accessLevel: Accessibility.Level,
+        val access: Accessibility.Access,
+        /** Cotation de la voie cotée la plus facile, ou UNKNOWN. */
+        val sacLevel: SacLevel,
         val dPlusM: Int,
         val dMinusM: Int,
         val maxSlopeDeg: Double,
@@ -433,7 +436,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun computeEtaFor(sight: PeakSight): EtaInfo? =
         withContext(Dispatchers.Default) {
-            val pos = position.value ?: return@withContext null
+            val pos = position.value?.let { observerView(it) } ?: return@withContext null
             val s = settings.value
             val prof = Accessibility.profile(
                 sampler = { lat, lon -> terrain.elevationAtBilinear(lat, lon) },
@@ -454,8 +457,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 downMph = s.paceDownMph,
                 terrainFactor = s.paceTerrainFactor,
             )
+            val summitTrails = trailLevelsAt(sight.peak.latDeg, sight.peak.lonDeg)
+            val access = Accessibility.assess(prof.level, summitTrails, sight.peak.eleM)
             val etaText =
-                if (prof.level == Accessibility.Level.TECHNICAL && !s.etaOnTechnical) {
+                if (access == Accessibility.Access.TECHNICAL && !s.etaOnTechnical) {
                     null // pas d'ETA affiché si accès technique et réglage désactivé
                 } else {
                     EtaCalculator.compute(
@@ -466,7 +471,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         pace = pace,
                     ).format()
                 }
-            EtaInfo(etaText, prof.level, dPlus, dMinus, prof.maxSlopeDegNear)
+            EtaInfo(
+                etaText,
+                access,
+                summitTrails.filter { it != SacLevel.UNKNOWN }.minOrNull() ?: SacLevel.UNKNOWN,
+                dPlus,
+                dMinus,
+                prof.maxSlopeDegNear,
+            )
+        }
+
+    /** Niveaux des sentiers qui arrivent au repère (vide si aucun, ou base illisible). */
+    private suspend fun trailLevelsAt(lat: Double, lon: Double): List<SacLevel> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                trailSourceOrOpen()
+                    ?.trailsNear(lat, lon, Accessibility.TRAIL_AT_SUMMIT_M / 1000.0)
+                    ?.filter {
+                        Accessibility.distanceToTrailM(lat, lon, it.points) <= Accessibility.TRAIL_AT_SUMMIT_M
+                    }
+                    ?.map { SacLevel.parse(it.sacScale) }
+            }.getOrNull() ?: emptyList()
         }
 
     // --- Favoris & waypoints personnels (stockage local) ---
@@ -652,6 +677,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile
     private var trailSource: TrailSource? = null
 
+    @Synchronized // la fiche et la surimpression peuvent l'ouvrir en même temps
     private fun trailSourceOrOpen(): TrailSource? =
         trailSource ?: TrailSource.open(getApplication())?.also { trailSource = it }
 
@@ -703,7 +729,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * l'utilisateur se déplace vraiment (~50 m) — jamais à chaque fix ni à
      * chaque variation barométrique. Null tant que non calculé / pack absent.
      */
-    val horizon: StateFlow<FloatArray?> = combine(positionStable, powerSave) { pos, eco -> pos to eco }
+    private val horizonProfile: StateFlow<HorizonComputer.Profile?> = combine(positionStable, powerSave) { pos, eco -> pos to eco }
         .map { (pos, eco) ->
             pos?.let {
                 // cle de déduplication : ~50 m en normal, ~300 m en mode eco
@@ -729,7 +755,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val anchorAlt = observerView(pos).altM
                     // Interpolation bilinéaire du DEM + hauteur de l'œil (1,6 m) :
                     // le point de vue réel est au-dessus du sol.
-                    HorizonComputer.compute(
+                    HorizonComputer.computeProfile(
                         sampler = { lat, lon -> terrain.elevationAtBilinear(lat, lon) },
                         obsLatDeg = pos.latDeg,
                         obsLonDeg = pos.lonDeg,
@@ -741,8 +767,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(10_000), null)
 
+    /** Ligne de crête à dessiner (voir [horizonProfile]). */
+    val horizon: StateFlow<FloatArray?> = horizonProfile
+        .map { it?.line }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(10_000), null)
+
     val sights: StateFlow<List<PeakSight>> =
-        combine(positionStable, settings, favorites, dataSource, horizon) { pos, s, favs, ds, hz ->
+        combine(positionStable, settings, favorites, dataSource, horizonProfile) { pos, s, favs, ds, hz ->
             computeSights(pos, s, favs, ds, hz)
         }
             .flowOn(Dispatchers.Default)
@@ -753,7 +784,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         settings: AppSettings,
         favorites: List<FavPoint>,
         ds: DataSource,
-        horizon: FloatArray?,
+        horizon: HorizonComputer.Profile?,
     ): List<PeakSight> = runCatching {
         if (pos0 == null) return emptyList()
         // Même altitude d'observateur que la ligne de crête (sinon les sommets
@@ -768,11 +799,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // ne résout pas le relief immédiat).
             if (distKm < 2.0) return Visibility.VISIBLE
             if (horizon == null) return Visibility.VISIBLE
-            val horizonDeg =
-                Math.toDegrees(HorizonComputer.angleAtInterp(horizon, azDeg).toDouble())
+            // Relief situé DEVANT le repère seulement : une crête plus haute
+            // derrière lui ne le cache pas.
+            val reliefDeg = horizon.maxBeforeDeg(azDeg, distKm * 1000.0)
             return when {
-                elDeg < horizonDeg - 1.5 -> Visibility.HIDDEN // fortement masqué
-                elDeg < horizonDeg - 0.12 -> Visibility.DIMMED // légèrement masqué
+                elDeg < reliefDeg - 1.5 -> Visibility.HIDDEN // fortement masqué
+                elDeg < reliefDeg - 0.12 -> Visibility.DIMMED // légèrement masqué
                 else -> Visibility.VISIBLE
             }
         }

@@ -47,6 +47,35 @@ class EtaCalculatorTest {
 
 class AccessibilityTest {
 
+    private fun assess(slope: Accessibility.Level, ele: Int, vararg sac: SacLevel) =
+        Accessibility.assess(slope, sac.toList(), ele)
+
+    @Test
+    fun `acces a pied annonce seulement avec un sentier cote`() {
+        val flat = Accessibility.Level.TRAIL
+        assertEquals(Accessibility.Access.HIKING, assess(flat, 1424, SacLevel.T1))
+        // Voie normale : la plus facile des cotations, les non cotées ne comptent pas.
+        assertEquals(Accessibility.Access.HIKING, assess(flat, 2784, SacLevel.T4, SacLevel.T2, SacLevel.UNKNOWN))
+        // Mont Aiguille : tracé non coté au sommet, pente DEM trompeuse.
+        assertEquals(Accessibility.Access.UNRATED_TRAIL, assess(flat, 2087, SacLevel.UNKNOWN))
+        // Cervin coté T6 ; Grand Dru sans aucun sentier.
+        assertEquals(Accessibility.Access.TECHNICAL, assess(flat, 4478, SacLevel.T6, SacLevel.UNKNOWN))
+        assertEquals(Accessibility.Access.TECHNICAL, assess(flat, 3754))
+        assertEquals(Accessibility.Access.NO_TRAIL, assess(flat, 900))
+        assertEquals(Accessibility.Access.TECHNICAL, assess(Accessibility.Level.TECHNICAL, 900, SacLevel.T1))
+        assertEquals(Accessibility.Access.STEEP, assess(Accessibility.Level.DIFFICULT, 900, SacLevel.T2))
+    }
+
+    @Test
+    fun `distance a un sentier mesuree sur les segments`() {
+        val m = 1.0 / 111320.0 // 1 m en latitude
+        // Segment est-ouest de ~1,6 km passant 50 m au nord : ses extrémités sont loin.
+        val trail = listOf(45.0 + 50 * m to 5.99, 45.0 + 50 * m to 6.01)
+        assertEquals(50.0, Accessibility.distanceToTrailM(45.0, 6.0, trail), 0.5)
+        assertEquals(50.0, Accessibility.distanceToTrailM(45.0, 6.0, listOf(45.0 + 50 * m to 6.0)), 0.5)
+        assertTrue(Accessibility.distanceToTrailM(45.0, 6.0, emptyList()) > 1e6)
+    }
+
     @Test
     fun `plat = TRAIL`() {
         val p = Accessibility.profile(

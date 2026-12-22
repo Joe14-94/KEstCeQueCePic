@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.kestcequecepic.AppViewModel
 import kotlinx.coroutines.delay
 
@@ -40,6 +41,14 @@ import kotlinx.coroutines.delay
 fun DiagnosticsScreen(vm: AppViewModel, onBack: () -> Unit) {
     var snap by remember { mutableStateOf(vm.readDiagnostics()) }
     var running by remember { mutableStateOf(true) }
+
+    // Sans capteurs démarrés, cet écran montrait des valeurs figées et accusait
+    // à tort la boussole (v0.7.1). Les flux lus en instantané par
+    // readDiagnostics() doivent aussi rester abonnés, sinon ils se périment.
+    SensorsWhileVisible(vm, withBaroAnchor = true)
+    vm.position.collectAsStateWithLifecycle()
+    vm.declinationDeg.collectAsStateWithLifecycle()
+    vm.horizon.collectAsStateWithLifecycle()
 
     // Rafraîchit toutes les 500 ms tant que l'écran est ouvert.
     LaunchedEffect(Unit) {

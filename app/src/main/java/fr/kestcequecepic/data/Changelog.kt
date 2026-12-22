@@ -29,6 +29,28 @@ object Changelog {
 
     val versions: List<AppVersion> = listOf(
         AppVersion(
+            versionCode = 23,
+            versionName = "0.7.2",
+            date = "22 déc. 2026",
+            headline = "Mode paysage réparé, sommets cachés à tort retrouvés",
+            improvements = listOf(
+                "Mode paysage : la direction de visée était fausse, elle est recalculée " +
+                    "pour les 4 orientations d'écran",
+                "⛰ Sommets et cols masqués seulement par le relief situé DEVANT eux " +
+                    "(avant : aussi par les crêtes situées derrière)",
+                "Étiquettes, crête et sentiers placés en perspective réelle : plus de " +
+                    "décalage vers les bords de l'écran, ni en visant haut",
+                "⚠ Fiche : accès annoncé d'après les sentiers cotés qui arrivent au repère ; " +
+                    "sinon « difficulté inconnue », « aucun sentier connu » ou « technique »",
+                "Position manuelle sans altitude : sol du relief utilisé partout, y compris " +
+                    "sous 600 m",
+                "Diagnostic et « Mes points » : capteurs réellement actifs",
+                "Autorisations accordées dans les réglages Android prises en compte au retour",
+                "Capteurs et GPS arrêtés quand l'application passe en arrière-plan",
+                "GPS accepté même si l'heure du téléphone est fausse",
+            ),
+        ),
+        AppVersion(
             versionCode = 22,
             versionName = "0.7.1",
             date = "5 déc. 2026",
