@@ -29,6 +29,24 @@ object Changelog {
 
     val versions: List<AppVersion> = listOf(
         AppVersion(
+            versionCode = 24,
+            versionName = "0.8.0",
+            date = "22 déc. 2026",
+            headline = "Sommets lointains vraiment visibles, recherche par mot",
+            improvements = listOf(
+                "⛰ Sommets lointains choisis parmi ceux que le relief ne cache pas, dans " +
+                    "chaque direction (avant : les plus hauts à 300 km, souvent invisibles)",
+                "🔎 Recherche sur n'importe quel mot du nom, dans tous les ordres : " +
+                    "« belledonne », « col galibier », « grossglockner »",
+                "Toucher une étiquette ouvre le bon sommet même après avoir tourné",
+                "Zoom limité à ce que la caméra permet : les étiquettes ne se décalent plus",
+                "📷 Photos : sentiers inclus ; un échec affiche un message au lieu de planter",
+                "Favoris en vert et affichés en priorité ; suppression annulable",
+                "Alertes (boussole, base illisible) visibles aussi en paysage",
+                "Temps et dénivelé corrigés vers les cols sans altitude connue",
+            ),
+        ),
+        AppVersion(
             versionCode = 23,
             versionName = "0.7.2",
             date = "22 déc. 2026",

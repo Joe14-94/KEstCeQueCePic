@@ -10,6 +10,8 @@ import fr.kestcequecepic.core.BaroAltitude
 import fr.kestcequecepic.core.BatteryMonitor
 import fr.kestcequecepic.core.DeviceOrientation
 import fr.kestcequecepic.core.EtaCalculator
+import fr.kestcequecepic.core.FarPeakSelector
+import fr.kestcequecepic.core.FarPoints
 import fr.kestcequecepic.core.GeoMath
 import fr.kestcequecepic.core.HorizonComputer
 import fr.kestcequecepic.core.LocationTracker
@@ -22,6 +24,7 @@ import fr.kestcequecepic.core.UpdateChecker
 import fr.kestcequecepic.core.WorldMagneticModel
 import fr.kestcequecepic.core.favoritesFromJson
 import fr.kestcequecepic.core.favoritesToJson
+import fr.kestcequecepic.core.refractionDeg
 import fr.kestcequecepic.core.setManualPosition
 import fr.kestcequecepic.core.calibAzOffsetDeg
 import fr.kestcequecepic.core.setUiSettings
@@ -41,7 +44,7 @@ import fr.kestcequecepic.data.AppVersion
 import fr.kestcequecepic.data.TerrainSource
 import fr.kestcequecepic.data.TrailSource
 import fr.kestcequecepic.data.Visibility
-import fr.kestcequecepic.data.normalizeName
+import fr.kestcequecepic.data.searchTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -204,6 +207,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // --- Source de donnees : ouverture explicite, etats visibles ---
 
+    @Volatile // ouverte sur IO, lue par les calculs
     private var peakSource: PeakSource? = null
 
     val dataSource = MutableStateFlow(
@@ -220,7 +224,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     .onSuccess { source ->
                         peakSource = source
                         dataSource.value = DataSource.EUROPE
-                        android.util.Log.e("KEstCeQueCePic.DB", "base EUROPE ouverte OK")
+                        android.util.Log.i("KEstCeQueCePic.DB", "base EUROPE ouverte OK")
                     }
                     .onFailure { e ->
                         android.util.Log.e("KEstCeQueCePic.DB", "ouverture base ECHEC: ${e.message}", e)
@@ -438,17 +442,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         withContext(Dispatchers.Default) {
             val pos = position.value?.let { observerView(it) } ?: return@withContext null
             val s = settings.value
+            // Altitude absente de la base (~1/3 des cols) : sol du DEM. Avant, le
+            // repère était supposé à 1 m, d'où une descente fictive énorme.
+            val targetAltM = if (sight.peak.eleM > 0) sight.peak.eleM.toDouble()
+            else terrainAltOrNull(sight.peak.latDeg, sight.peak.lonDeg) ?: pos.altM
             val prof = Accessibility.profile(
                 sampler = { lat, lon -> terrain.elevationAtBilinear(lat, lon) },
                 fromLat = pos.latDeg, fromLon = pos.lonDeg, fromAltM = pos.altM,
                 toLat = sight.peak.latDeg, toLon = sight.peak.lonDeg,
-                toAltM = sight.peak.eleM.toDouble().coerceAtLeast(1.0),
+                toAltM = targetAltM,
             )
             // Dénivelés CUMULÉS du profil (montées ET descentes intermédiaires),
             // jamais inférieurs au dénivelé net. Avant (audit v0.7.0), le cumul
             // était calculé puis ignoré : l'ETA utilisait le net.
-            val netPlus = (sight.peak.eleM - pos.altM).toInt().coerceAtLeast(0)
-            val netMinus = (pos.altM - sight.peak.eleM).toInt().coerceAtLeast(0)
+            val netPlus = (targetAltM - pos.altM).toInt().coerceAtLeast(0)
+            val netMinus = (pos.altM - targetAltM).toInt().coerceAtLeast(0)
             val dPlus = prof.dPlusCumulM.coerceAtLeast(netPlus)
             val dMinus = prof.dMinusCumulM.coerceAtLeast(netMinus)
             val pace = EtaCalculator.Pace(
@@ -458,7 +466,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 terrainFactor = s.paceTerrainFactor,
             )
             val summitTrails = trailLevelsAt(sight.peak.latDeg, sight.peak.lonDeg)
-            val access = Accessibility.assess(prof.level, summitTrails, sight.peak.eleM)
+            val access = Accessibility.assess(prof.level, summitTrails, targetAltM.toInt())
             val etaText =
                 if (access == Accessibility.Access.TECHNICAL && !s.etaOnTechnical) {
                     null // pas d'ETA affiché si accès technique et réglage désactivé
@@ -530,6 +538,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun removePoint(id: Long) {
         updateFavorites { current -> current.filterNot { it.id == id } }
+    }
+
+    /** Annule une suppression : remet le point à sa place dans la liste. */
+    fun restorePoint(point: FavPoint, index: Int) {
+        updateFavorites { current ->
+            if (current.any { it.id == point.id }) current
+            else current.toMutableList().apply { add(index.coerceIn(0, size), point) }
+        }
     }
 
     /**
@@ -701,7 +717,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * des points (avant : ~100 000 calculs trigonométriques par image).
      */
     val trails: StateFlow<List<fr.kestcequecepic.core.ProjectedTrail>> =
-        combine(positionStable, settings.map { it.showTrails }.distinctUntilChanged()) { pos, show ->
+        // Clé sans altitude : la projection utilise le sol du DEM, inutile de la
+        // refaire à chaque mètre de dénivelé.
+        combine(
+            positionStable.distinctUntilChanged { a, b -> a?.latDeg == b?.latDeg && a?.lonDeg == b?.lonDeg },
+            settings.map { it.showTrails }.distinctUntilChanged(),
+        ) { pos, show ->
             if (pos == null || !show || !terrain.isAvailable()) {
                 emptyList()
             } else {
@@ -719,62 +740,108 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }.getOrDefault(emptyList())
             }
         }
-            .flowOn(Dispatchers.IO) // la 1re ouverture copie 63 Mo
+            .flowOn(Dispatchers.IO) // la 1re ouverture copie ~100 Mo
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(10_000), emptyList())
 
     // --- Sommets visibles (importance : altitude d'abord, proximité ensuite) ---
 
+    /** Relief vu d'une position (profil nul si le pack terrain est absent). */
+    private class HorizonView(val pos: Position, val profile: HorizonComputer.Profile?)
+
     /**
-     * Horizon terrain (radians par azimut 0,5°) : recalculé uniquement quand
-     * l'utilisateur se déplace vraiment (~50 m) — jamais à chaque fix ni à
-     * chaque variation barométrique. Null tant que non calculé / pack absent.
+     * Horizon terrain : recalculé uniquement quand l'utilisateur se déplace
+     * vraiment (~50 m, ~300 m en mode éco, ou 10 m d'altitude) — jamais à chaque
+     * fix. Null tant que la position est inconnue.
      */
-    private val horizonProfile: StateFlow<HorizonComputer.Profile?> = combine(positionStable, powerSave) { pos, eco -> pos to eco }
+    private val horizonView: StateFlow<HorizonView?> = combine(positionStable, powerSave) { pos, eco -> pos to eco }
         .map { (pos, eco) ->
             pos?.let {
-                // cle de déduplication : ~50 m en normal, ~300 m en mode eco
-                val scale = if (eco) 600.0 else 2000.0
+                val scale = if (eco) 300.0 else 2000.0
                 Triple(
                     Math.round(it.latDeg * scale),
                     Math.round(it.lonDeg * scale),
-                    Math.round(it.altM / 10.0).toLong(),
+                    Math.round(it.altM / 10.0),
                 ) to it
             }
         }
         .distinctUntilChanged { old, new -> old?.first == new?.first }
         .map { keyed ->
-            val pos = keyed?.second
-            if (pos == null || !terrain.isAvailable()) {
-                null
-            } else {
+            keyed?.second?.let { observerView(it) }?.let { pos ->
                 // Blindage : aucun calcul terrain ne doit pouvoir tuer l'app.
-                runCatching {
-                    // Ancrage intelligent : l'altitude déclarée (GPS ou saisie
-                    // manuelle) prime quand elle est plausible ; sinon le sol du DEM
-                    // (le pixel de ~460 m peut dépasser le vrai sol de 400+ m en pente).
-                    val anchorAlt = observerView(pos).altM
-                    // Interpolation bilinéaire du DEM + hauteur de l'œil (1,6 m) :
-                    // le point de vue réel est au-dessus du sol.
+                val profile = if (!terrain.isAvailable()) null else runCatching {
                     HorizonComputer.computeProfile(
                         sampler = { lat, lon -> terrain.elevationAtBilinear(lat, lon) },
                         obsLatDeg = pos.latDeg,
                         obsLonDeg = pos.lonDeg,
-                        obsAltM = anchorAlt + HorizonComputer.EYE_HEIGHT_M,
+                        obsAltM = pos.altM + HorizonComputer.EYE_HEIGHT_M,
                     )
                 }.getOrNull()
+                HorizonView(pos, profile)
             }
         }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(10_000), null)
 
-    /** Ligne de crête à dessiner (voir [horizonProfile]). */
-    val horizon: StateFlow<FloatArray?> = horizonProfile
-        .map { it?.line }
+    /** Ligne de crête à dessiner (voir [horizonView]). */
+    val horizon: StateFlow<FloatArray?> = horizonView
+        .map { it?.profile?.line }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(10_000), null)
 
+    /** Points lointains bruts : relus seulement après ~2 km de déplacement. */
+    private class FarCache(val source: PeakSource, val lat: Double, val lon: Double, val points: FarPoints)
+
+    @Volatile
+    private var farCache: FarCache? = null
+
+    private fun farPointsNear(source: PeakSource, lat: Double, lon: Double): FarPoints {
+        farCache?.let {
+            val dy = (lat - it.lat) * 111.32
+            val dx = (lon - it.lon) * 111.32 * Math.cos(Math.toRadians(lat))
+            if (it.source === source && dx * dx + dy * dy < FAR_REQUERY_KM * FAR_REQUERY_KM) return it.points
+        }
+        val points = source.farPoints(lat, lon, RADIUS_KM + FAR_REQUERY_KM)
+        farCache = FarCache(source, lat, lon, points)
+        return points
+    }
+
+    /** Sommets lointains VISIBLES, répartis par secteur (voir [FarPeakSelector]). */
+    private val farPeaks: StateFlow<List<Peak>> = combine(
+        horizonView,
+        dataSource,
+        settings.map { it.labelDensity }.distinctUntilChanged(),
+    ) { view, ds, density ->
+        if (view == null || ds == DataSource.PREPARING_EUROPE) {
+            emptyList()
+        } else {
+            runCatching {
+                val source = peakSourceOrCreate()
+                val ids = FarPeakSelector.select(
+                    points = farPointsNear(source, view.pos.latDeg, view.pos.lonDeg),
+                    obsLatDeg = view.pos.latDeg,
+                    obsLonDeg = view.pos.lonDeg,
+                    obsAltM = view.pos.altM + HorizonComputer.EYE_HEIGHT_M,
+                    profile = view.profile,
+                    minDistM = NEAR_KM * 1000.0,
+                    maxDistM = RADIUS_KM * 1000.0,
+                    perSector = FAR_PER_SECTOR[density.coerceIn(0, FAR_PER_SECTOR.size - 1)],
+                )
+                // Au loin, seuls les sommets : un col à 80 km n'aide pas à se repérer.
+                source.peaksByIds(ids).filter { it.kind == PeakKind.PEAK }
+            }.getOrElse { e ->
+                android.util.Log.e("KEstCeQueCePic.SIGHTS", "sommets lointains : ${e.message}", e)
+                emptyList()
+            }
+        }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(10_000), emptyList())
+
     val sights: StateFlow<List<PeakSight>> =
-        combine(positionStable, settings, favorites, dataSource, horizonProfile) { pos, s, favs, ds, hz ->
-            computeSights(pos, s, favs, ds, hz)
+        combine(
+            positionStable, settings, favorites, dataSource,
+            combine(horizonView, farPeaks) { view, far -> view?.profile to far },
+        ) { pos, s, favs, ds, (hz, far) ->
+            computeSights(pos, s, favs, ds, hz, far)
         }
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(10_000), emptyList())
@@ -785,6 +852,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         favorites: List<FavPoint>,
         ds: DataSource,
         horizon: HorizonComputer.Profile?,
+        far: List<Peak>,
     ): List<PeakSight> = runCatching {
         if (pos0 == null) return emptyList()
         // Même altitude d'observateur que la ligne de crête (sinon les sommets
@@ -794,57 +862,49 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // affiche dans la barre de statut.
         if (ds == DataSource.PREPARING_EUROPE) return emptyList()
 
-        fun occlusionOf(azDeg: Double, elDeg: Double, distKm: Double): Visibility {
-            // Sommets proches (< 2 km) : pas d'occlusion (le DEM à ~460 m/pixel
-            // ne résout pas le relief immédiat).
-            if (distKm < 2.0) return Visibility.VISIBLE
-            if (horizon == null) return Visibility.VISIBLE
-            // Relief situé DEVANT le repère seulement : une crête plus haute
-            // derrière lui ne le cache pas.
-            val reliefDeg = horizon.maxBeforeDeg(azDeg, distKm * 1000.0)
-            return when {
-                elDeg < reliefDeg - 1.5 -> Visibility.HIDDEN // fortement masqué
-                elDeg < reliefDeg - 0.12 -> Visibility.DIMMED // légèrement masqué
-                else -> Visibility.VISIBLE
-            }
-        }
-
-        // Selection ECONOME : proche + plus hauts sommets (au lieu des ~27 000
-        // sommets du rayon complet autour de Pralognan — autonomie).
         val nameLang = settings.nameLanguage
-        val cap = DISPLAY_CAPS[settings.labelDensity.coerceIn(0, DISPLAY_CAPS.size - 1)]
-        val candidates = peakSourceOrCreate().peaksForView(
-            latDeg = pos.latDeg,
-            lonDeg = pos.lonDeg,
-            nearRadiusKm = NEAR_KM,
-            farRadiusKm = RADIUS_KM,
-            farLimit = cap,
-        ).let { list ->
-            // Toggle « cols » : filtre les saddles si désactivé.
-            if (settings.showSaddles) list else list.filter { it.kind != PeakKind.SADDLE }
-        }
+        val candidates = (peakSourceOrCreate().peaksNear(pos.latDeg, pos.lonDeg, NEAR_KM) + far)
+            .distinctBy { it.id }
+            .filter { settings.showSaddles || it.kind != PeakKind.SADDLE }
 
+        // Un favori déjà en base garde sa fiche (type, altitude, nom) mais prend
+        // la couleur des favoris : avant, le doublon le ramenait à un sommet ordinaire.
+        val favById = favorites.associateBy { it.id }
+        val candidateIds = candidates.mapTo(HashSet()) { it.id }
         val pool = candidates.map { p ->
-            val s = p.toSight(pos, MarkerKind.PEAK, nameLang)
-            s.copy(visibility = occlusionOf(s.azDeg, s.elDeg, s.groundDistKm))
-        } +
-            favorites.mapNotNull { fav ->
-                val within = run {
-                    val dx = (fav.lonDeg - pos.lonDeg) * 111.32 * Math.cos(Math.toRadians(pos.latDeg))
-                    val dy = (fav.latDeg - pos.latDeg) * 111.32
-                    dx * dx + dy * dy <= RADIUS_KM * RADIUS_KM
-                }
-                if (!within) return@mapNotNull null
-                val s = fav.toSight(pos, nameLang)
-                s.copy(visibility = occlusionOf(s.azDeg, s.elDeg, s.groundDistKm))
-            }
+            p.toSight(pos, if (p.id in favById) MarkerKind.FAVORITE else MarkerKind.PEAK, nameLang)
+        } + favorites.filter { fav ->
+            val dx = (fav.lonDeg - pos.lonDeg) * 111.32 * Math.cos(Math.toRadians(pos.latDeg))
+            val dy = (fav.latDeg - pos.latDeg) * 111.32
+            fav.id !in candidateIds && dx * dx + dy * dy <= RADIUS_KM * RADIUS_KM
+        }.map { it.toSight(pos, nameLang) }
 
         return pool
-            .distinctBy { it.peak.id }
-            .sortedByDescending { it.peak.eleM } // ordre d'importance pour l'affichage
+            .map { it.withVisibility(horizon) }
+            // Ordre d'importance pour l'affichage : favoris et points perso d'abord
+            // (l'utilisateur les a choisis), puis altitude.
+            .sortedWith(
+                compareByDescending<PeakSight> { it.kind != MarkerKind.PEAK }
+                    .thenByDescending { it.peak.eleM },
+            )
     }.getOrElse { e ->
         android.util.Log.e("KEstCeQueCePic.SIGHTS", "computeSights echoue: ${e.message}", e)
         emptyList()
+    }
+
+    /** Masquage par le relief situé DEVANT le repère (une crête derrière lui ne le cache pas). */
+    private fun PeakSight.withVisibility(horizon: HorizonComputer.Profile?): PeakSight {
+        // Sommets proches (< 2 km) : le DEM à ~460 m/pixel ne résout pas le relief immédiat.
+        // Au-delà de la portée du calcul (recherche lointaine), on ne se prononce pas.
+        if (horizon == null || groundDistKm < 2.0 || groundDistKm > RADIUS_KM) return this
+        val reliefDeg = horizon.maxBeforeDeg(azDeg, groundDistKm * 1000.0)
+        return copy(
+            visibility = when {
+                elDeg < reliefDeg - 1.5 -> Visibility.HIDDEN // fortement masqué
+                elDeg < reliefDeg - 0.12 -> Visibility.DIMMED // légèrement masqué
+                else -> Visibility.VISIBLE
+            },
+        )
     }
 
     /** Position avec l'altitude d'observateur effective (voir anchorAltitudeM). */
@@ -879,7 +939,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return PeakSight(
             this,
             enu.azimuthDeg,
-            enu.elevationDeg,
+            enu.elevationDeg + refractionDeg(enu.groundDistM),
             enu.groundDistM / 1000.0,
             dEle,
             kind,
@@ -896,18 +956,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             eleM = eleM,
         ).toSight(pos, if (custom) MarkerKind.CUSTOM else MarkerKind.FAVORITE, nameLang)
 
-    /** Recherche de sommet par prefixe de nom, avec angles et distances. */
+    /** Recherche de sommet par mots du nom, avec angles et distances. */
     suspend fun searchSights(rawPrefix: String): List<PeakSight> {
-        val prefix = normalizeName(rawPrefix)
-        if (prefix.length < 2) return emptyList()
+        val tokens = searchTokens(rawPrefix)
+        if (tokens.sumOf { it.length } < 2) return emptyList()
         return withContext(Dispatchers.Default) {
             val pos = position.value?.let { observerView(it) }
             val nameLang = settings.value.nameLanguage
-            peakSourceOrCreate().searchByName(prefix, SEARCH_LIMIT).map { p ->
+            val profile = horizonView.value?.profile
+            val favIds = favorites.value.mapTo(HashSet()) { it.id }
+            peakSourceOrCreate().searchByName(tokens, SEARCH_LIMIT).map { p ->
                 if (pos == null) {
                     PeakSight(p, 0.0, 0.0, 0.0, 0)
                 } else {
-                    p.toSight(pos, nameLang = nameLang)
+                    val kind = if (p.id in favIds) MarkerKind.FAVORITE else MarkerKind.PEAK
+                    p.toSight(pos, kind, nameLang).withVisibility(profile)
                 }
             }
         }
@@ -1005,7 +1068,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private const val TRAIL_RADIUS_KM = 5.0
         private const val TRAIL_REQUERY_M = 500.0
         private const val DISTURBANCE_THRESHOLD_MICRO_T = 15.0
-        private val DISPLAY_CAPS = intArrayOf(80, 160, 260)
+        private const val FAR_REQUERY_KM = 2.0
+
+        /** Sommets lointains gardés par secteur de 10°, selon la densité choisie. */
+        private val FAR_PER_SECTOR = intArrayOf(3, 6, 10)
     }
 
     /**

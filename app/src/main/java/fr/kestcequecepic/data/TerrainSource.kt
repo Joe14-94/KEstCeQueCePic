@@ -46,11 +46,7 @@ class TerrainSource(private val context: Context) {
         val swLat = floor(latDeg / TILE_DEG).toInt() * TILE_DEG
         val swLon = floor(lonDeg / TILE_DEG).toInt() * TILE_DEG
         val name = tileName(swLat, swLon)
-        val tile = cache.get(name) ?: run {
-            val loaded = loadTile(name) ?: return 0
-            cache.put(name, loaded)
-            loaded
-        }
+        val tile = tile(name) ?: return 0
         val col = ((lonDeg - swLon) / TILE_DEG * TILE_PX).toInt().coerceIn(0, TILE_PX - 1)
         val row = ((swLat + TILE_DEG - latDeg) / TILE_DEG * TILE_PX).toInt()
             .coerceIn(0, TILE_PX - 1) // ligne 0 = nord
@@ -67,11 +63,7 @@ class TerrainSource(private val context: Context) {
         val swLat = floor(latDeg / TILE_DEG) * TILE_DEG
         val swLon = floor(lonDeg / TILE_DEG) * TILE_DEG
         val name = tileName(swLat.toInt(), swLon.toInt())
-        val tile = cache.get(name) ?: run {
-            val loaded = loadTile(name) ?: return 0.0
-            cache.put(name, loaded)
-            loaded
-        }
+        val tile = tile(name) ?: return 0.0
         val fx = (lonDeg - swLon) / TILE_DEG * TILE_PX - 0.5
         val fy = (swLat + TILE_DEG - latDeg) / TILE_DEG * TILE_PX - 0.5
         val x0 = fx.toInt().coerceIn(0, TILE_PX - 2)
@@ -85,6 +77,12 @@ class TerrainSource(private val context: Context) {
         val h11 = px(y0 + 1, x0 + 1)
         return h00 * (1 - tx) * (1 - ty) + h10 * tx * (1 - ty) +
             h01 * (1 - tx) * ty + h11 * tx * ty
+    }
+
+    /** Tuile en cache, ou null hors couverture (retenu aussi : sinon chaque point la rouvrait). */
+    private fun tile(name: String): ShortArray? {
+        val t = cache.get(name) ?: (loadTile(name) ?: MISSING).also { cache.put(name, it) }
+        return t.takeIf { it.isNotEmpty() }
     }
 
     private fun loadTile(name: String): ShortArray? = runCatching {
@@ -105,6 +103,7 @@ class TerrainSource(private val context: Context) {
     companion object {
         const val TILE_DEG = 2
         const val TILE_PX = 480 // 15 arc-secondes x 2 degres
+        private val MISSING = ShortArray(0)
         private const val SAMPLE_TILE = "terrain/t_N44_E006.bin"
 
         fun tileName(swLat: Int, swLon: Int): String =

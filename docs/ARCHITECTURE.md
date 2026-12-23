@@ -2,60 +2,42 @@
 
 ## Principe directeur
 
-Application « PeakFinder-like » **hors-ligne** :
+- Aucun accès réseau par défaut. La permission INTERNET sert uniquement à la vérification
+  de nouvelle version (`core/UpdateChecker.kt`), désactivée par défaut : un GET anonyme vers
+  l'API GitHub Releases, au plus une fois par jour, sans position ni identifiant.
+- Aucune dépendance Google Play Services, Firebase ou publicitaire ; pas de compte.
+- Toutes les données sont embarquées (voir `DATA.md`) ; `allowBackup=false`.
 
-- aucun accès réseau par défaut. Depuis la v0.7.1, la permission INTERNET sert
-  UNIQUEMENT à la vérification de nouvelle version (`core/UpdateChecker.kt`),
-  désactivée par défaut : un GET anonyme vers l'API GitHub Releases, au plus
-  une fois par jour, sans position ni identifiant ;
-- aucune dépendance Google Play Services / Firebase / publicité ;
-- toutes les données (sommets, terrain) sont embarquées dans l'APK ;
-- pas de compte, pas d'analytique, `allowBackup=false` (aucune sauvegarde cloud).
+## De la position à l'écran
 
-## Chaîne de traitement AR (M0)
+1. **Position** — `LocationTracker` : GPS seul, altitude ramenée au niveau de la mer (EGM96),
+   âge du fix mesuré sur l'horloge monotone. Ou position manuelle.
+2. **Orientation** — `DeviceOrientation` lit le vecteur de rotation, `CameraAngles` en tire
+   azimut, tangage et roulis pour les 4 orientations d'écran ; filtre médian puis lissage.
+   Le nord vrai vient de `WorldMagneticModel` (WMM2025, valide jusqu'en 2030).
+3. **Relief** — `HorizonComputer.computeProfile` : 720 azimuts, 900 m à 300 km, réfraction
+   standard (rayon 7/6). Donne la ligne de crête et, par azimut, le relief déjà franchi à
+   chaque distance.
+4. **Choix des repères** — tous ceux à moins de 15 km, plus les sommets lointains de
+   `FarPeakSelector` : non cachés, et répartis par secteur de 10°.
+5. **Masquage** — un repère n'est comparé qu'au relief situé devant lui : au-delà de 0,12°
+   dessous il est grisé, au-delà de 1,5° il n'est plus affiché.
+6. **Projection** — `ScreenProjection` (perspective) avec le champ réellement visible
+   (`VisibleFov`), partagée par l'écran, le test de tap et la photo.
 
-1. **Position** — `LocationTracker` : `LocationManager` avec `GPS_PROVIDER`
-   (récepteur satellite, fonctionne en mode avion), dernier fix connu en cache,
-   mises à jour toutes les 4 s / 5 m. Alternative : position manuelle (DataStore).
-2. **Orientation** — `DeviceOrientation` : capteur `TYPE_ROTATION_VECTOR`
-   (fusion magnétomètre + accéléromètre + gyroscope), remappage portrait
-   (`AXIS_X → AXIS_Z`), lissage exponentiel (anti-tremblement).
-3. **Géodésie** — `GeoMath` : WGS84 (ellipsoïde) → ECEF → ENU local →
-   azimut / élévation / distance au sol pour chaque sommet.
-4. **Projection écran** — `PeakOverlay` : azimut central = direction de visee ;
-   échelle pixels/degré ≈ FOV caméra (62° par défaut en M0).
-5. **Rendu Canvas** — ruban de boussole (N/E/S/O), ligne d'horizon,
-   marqueurs + étiquettes (nom, altitude, distance) avec anti-chevauchement.
+Les étapes 3 à 5 ne sont refaites que si la position change ; l'étape 6 à chaque mesure
+des capteurs (30 Hz au plus).
 
-Le calcul des angles (coûteux) est fait une fois par changement de position ;
-la projection écran (très légère) est refaite à chaque image capteur (~50 Hz).
+## Où trouver quoi
 
-## Modules
+- `AppViewModel` : relie capteurs, position, bases et écrans.
+- `core/` : calculs, presque tous purs et testés sur JVM.
+- `data/` : bases SQLite, tuiles de terrain, journal des versions.
+- `ui/` : écrans Compose. `SensorEffects` démarre et arrête les capteurs avec l'écran.
 
-```
-fr.kestcequecepic
-├── MainActivity            — point d'entrée unique, edge-to-edge
-├── AppViewModel            — orchestration capteurs/position/sommets
-├── core/
-│   ├── GeoMath             — géodésie WGS84, ENU, angles
-│   ├── DeviceOrientation   — capteur de rotation → azimut/tangage/roulis
-│   ├── LocationTracker     — GPS satellite hors-ligne
-│   └── SettingsStore       — DataStore (position manuelle)
-├── data/
-│   ├── Peaks               — Peak / PeakSight / PeakSource
-│   └── DemoPeaksSource     — ~60 sommets européens (M0 ; remplacé en M1)
-└── ui/
-    ├── App                 — thème sombre + navigation simple
-    ├── CameraScreen       — CameraX + permissions + état
-    ├── PeakOverlay        — dessin AR (boussole, horizon, sommets)
-    ├── ManualPositionScreen
-    └── AboutScreen
-```
+## Limites connues
 
-## Limites connues M0 (à traiter en M3)
-
-- FOV fixe (62°) au lieu des caractéristiques réelles de la caméra ;
-- signe du tangage (élévation) à valider sur appareil réel ;
-- pas encore de silhouette de terrain (M2 : DEM Copernicus embarqué) ;
-- pas de calibration magnétique manuelle ;
-- jeu de démonstration ~60 sommets (M1 : base OSM complète d'Europe).
+- Pas de test automatique des écrans ni du ViewModel : caméra, boussole et mode paysage
+  se vérifient sur un téléphone.
+- Relief à ~460 m/pixel : rien n'est affirmé à moins de 2 km.
+- Textes en français uniquement.

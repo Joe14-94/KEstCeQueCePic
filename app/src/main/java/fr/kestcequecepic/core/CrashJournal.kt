@@ -64,10 +64,19 @@ object CrashJournal {
         runCatching { File(File(context.filesDir, "crash"), FLAG_FILE).delete() }
     }
 
+    /** Début du rapport, plus les causes : la vraie origine est souvent plus bas dans la pile. */
+    internal fun excerpt(report: String): String {
+        val lines = report.lines()
+        val causes = lines.drop(MAX_EXCERPT_LINES).withIndex()
+            .filter { it.value.startsWith("Caused by") }
+            .flatMap { lines.drop(MAX_EXCERPT_LINES + it.index).take(4) }
+        return (lines.take(MAX_EXCERPT_LINES) + causes).joinToString("\n")
+    }
+
     /** Extrait du dernier plantage (null si aucun). Pour affichage À propos. */
     fun lastReport(context: Context): String? = runCatching {
         val dir = File(context.filesDir, "crash")
         val last = dir.listFiles()?.maxByOrNull { it.name } ?: return null
-        last.readText().lineSequence().take(MAX_EXCERPT_LINES).joinToString("\n")
+        excerpt(last.readText())
     }.getOrNull()
 }

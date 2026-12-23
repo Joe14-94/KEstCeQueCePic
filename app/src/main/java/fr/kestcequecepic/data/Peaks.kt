@@ -1,5 +1,7 @@
 package fr.kestcequecepic.data
 
+import fr.kestcequecepic.core.FarPoints
+
 /** Un sommet. */
 data class Peak(
     val id: Long,
@@ -54,30 +56,40 @@ data class PeakSight(
 }
 
 /**
- * Source de sommets. M0 : jeu de demonstration.
- * M1 : implementation SQLite sur la base europeenne embarquee.
+ * Source de repères : base européenne embarquée, ou jeu de démonstration en secours.
  */
 interface PeakSource {
-    /**
-     * Selection ECONOME pour la vue : tout ce qui est proche (prio affichage)
-     * + les farLimit plus hauts sommets dans le rayon lointain.
-     * Rationale : autour de Pralognan, le rayon de 300 km contient ~27 000
-     * sommets — nul besoin de calculer la geodesie pour tous.
-     */
-    fun peaksForView(
-        latDeg: Double,
-        lonDeg: Double,
-        nearRadiusKm: Double,
-        farRadiusKm: Double,
-        farLimit: Int,
-    ): List<Peak>
+    /** Tous les repères (sommets et cols) dans un rayon proche. */
+    fun peaksNear(latDeg: Double, lonDeg: Double, radiusKm: Double): List<Peak>
 
-    /** Recherche par préfixe de nom NORMALISÉ (voir normalizeName). */
-    fun searchByName(normalizedPrefix: String, limit: Int): List<Peak>
+    /** Repères d'altitude connue dans la boîte englobant [radiusKm], sous forme compacte. */
+    fun farPoints(latDeg: Double, lonDeg: Double, radiusKm: Double): FarPoints
+
+    fun peaksByIds(ids: LongArray): List<Peak>
+
+    /**
+     * Recherche : chaque mot doit figurer dans le nom (voir [searchTokens]).
+     * Nom exact d'abord, puis mots entiers, puis débuts de mot, puis altitude.
+     */
+    fun searchByName(tokens: List<String>, limit: Int): List<Peak>
 }
+
+/** Mots cherchés, normalisés : « Mont-Blanc » -> [mont, blanc]. */
+fun searchTokens(query: String): List<String> =
+    normalizeName(query).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
 
 /** Normalisation : minuscules + accents retirés (« Écrins » -> « ecrins »). */
 fun normalizeName(s: String): String =
     java.text.Normalizer
         .normalize(s.lowercase().trim(), java.text.Normalizer.Form.NFD)
         .replace(Regex("\\p{M}+"), "")
+
+/** Lettres que la décomposition Unicode ne ramène pas à l'alphabet de base (13 984 noms). */
+internal val LETTER_FOLDS: List<Pair<String, String>> = listOf(
+    "ø" to "o", "ł" to "l", "đ" to "d", "ß" to "ss", "æ" to "ae",
+    "œ" to "oe", "ð" to "d", "þ" to "th", "ı" to "i",
+)
+
+/** « großglockner » -> « grossglockner ». */
+internal fun foldLetters(s: String): String =
+    LETTER_FOLDS.fold(s) { acc, (from, to) -> acc.replace(from, to) }

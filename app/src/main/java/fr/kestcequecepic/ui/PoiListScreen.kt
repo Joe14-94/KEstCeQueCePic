@@ -27,6 +27,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -90,7 +94,9 @@ fun PoiListScreen(vm: AppViewModel, onBack: () -> Unit, onGoCamera: () -> Unit) 
         }
     }
 
+    val snackbar = remember { SnackbarHostState() }
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text("Mes points (${favorites.size})") },
@@ -102,8 +108,10 @@ fun PoiListScreen(vm: AppViewModel, onBack: () -> Unit, onGoCamera: () -> Unit) 
                 actions = {
                     IconButton(
                         onClick = {
-                            val msg = PoiGpx.export(context, favorites)
-                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                            scope.launch {
+                                val msg = withContext(Dispatchers.IO) { PoiGpx.export(context, favorites) }
+                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                            }
                         },
                     ) {
                         Icon(Icons.Filled.FileDownload, contentDescription = "Exporter en GPX")
@@ -140,7 +148,19 @@ fun PoiListScreen(vm: AppViewModel, onBack: () -> Unit, onGoCamera: () -> Unit) 
                             fav = fav,
                             cameraAzDeg = cameraAz,
                             position = position,
-                            onDelete = { vm.removePoint(fav.id) },
+                            onDelete = {
+                                val index = favorites.indexOfFirst { it.id == fav.id }
+                                vm.removePoint(fav.id)
+                                scope.launch {
+                                    snackbar.currentSnackbarData?.dismiss()
+                                    val answer = snackbar.showSnackbar(
+                                        message = "« ${fav.name} » supprimé",
+                                        actionLabel = "Annuler",
+                                        duration = SnackbarDuration.Long,
+                                    )
+                                    if (answer == SnackbarResult.ActionPerformed) vm.restorePoint(fav, index)
+                                }
+                            },
                             onSetPosition = {
                                 vm.setManualPosition(true, fav.latDeg, fav.lonDeg, fav.eleM.toFloat())
                                 onGoCamera()

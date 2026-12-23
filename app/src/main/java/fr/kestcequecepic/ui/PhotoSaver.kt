@@ -1,4 +1,4 @@
-﻿package fr.kestcequecepic.ui
+package fr.kestcequecepic.ui
 
 import android.content.ContentValues
 import android.content.Context
@@ -13,7 +13,10 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import fr.kestcequecepic.core.OrientationAngles
+import fr.kestcequecepic.core.ProjectedTrail
+import fr.kestcequecepic.core.SacLevel
 import fr.kestcequecepic.core.ScreenProjection
+import androidx.compose.ui.graphics.toArgb
 import fr.kestcequecepic.data.MarkerKind
 import fr.kestcequecepic.data.PeakSight
 import java.io.File
@@ -44,6 +47,7 @@ object PhotoSaver {
         sights: List<PeakSight>,
         metrics: OverlayMetrics,
         horizonAngles: FloatArray? = null,
+        trails: List<ProjectedTrail> = emptyList(),
         rollDeg: Float = 0f,
     ): String {
         // 1. Redressement + plafond de resolution en UNE passe (anti-OOM).
@@ -91,6 +95,7 @@ object PhotoSaver {
             sights = sights,
             metrics = metrics,
             horizonAngles = horizonAngles,
+            trails = trails,
         )
         canvas.restore()
 
@@ -110,21 +115,21 @@ object PhotoSaver {
                 }
                 val resolver = context.contentResolver
                 val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                    ?: return "Echec : galerie indisponible"
+                    ?: return "Échec : galerie indisponible"
                 resolver.openOutputStream(uri)?.use { out.compress(Bitmap.CompressFormat.JPEG, 92, it) }
                 values.clear()
                 values.put(MediaStore.Images.Media.IS_PENDING, 0)
                 resolver.update(uri, values, null, null)
-                "Photo enregistree dans Pictures/KEstCeQueCePic"
+                "Photo enregistrée dans Pictures/KEstCeQueCePic"
             } else {
                 val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "KEstCeQueCePic")
                 dir.mkdirs()
                 val file = File(dir, name)
                 file.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 92, it) }
-                "Photo enregistree : ${file.absolutePath}"
+                "Photo enregistrée : ${file.absolutePath}"
             }
         } catch (e: Exception) {
-            "Echec de l'enregistrement : ${e.message}"
+            "Échec de l'enregistrement : ${e.message}"
         }
     }
 }
@@ -146,6 +151,7 @@ object OverlayBitmapRenderer {
         sights: List<PeakSight>,
         metrics: OverlayMetrics,
         horizonAngles: FloatArray? = null,
+        trails: List<ProjectedTrail> = emptyList(),
     ) {
         if (w <= 0f || h <= 0f) return
         val m = metrics
@@ -222,6 +228,26 @@ object OverlayBitmapRenderer {
                     },
                 )
             }
+        }
+
+        // --- Sentiers (absents des photos jusqu'en v0.7.2) ---
+        val trailPaths = HashMap<SacLevel, android.graphics.Path>()
+        for (trail in trails) {
+            val path = trailPaths.getOrPut(trail.level) { android.graphics.Path() }
+            traceTrail(trail, proj, path::moveTo, path::lineTo)
+        }
+        for ((level, path) in trailPaths) {
+            canvas.drawPath(
+                path,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    color = sacColor(level).toArgb()
+                    alpha = 191 // 75 %, comme à l'écran
+                    strokeWidth = m.dotRadiusPx * 0.88f // 2,2 dp
+                    strokeCap = Paint.Cap.ROUND
+                    strokeJoin = Paint.Join.ROUND
+                },
+            )
         }
 
         // --- Sommets ---

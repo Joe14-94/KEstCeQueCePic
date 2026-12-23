@@ -10,6 +10,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import fr.kestcequecepic.core.CrashJournal
 import fr.kestcequecepic.ui.KApp
@@ -26,7 +27,10 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        enableEdgeToEdge()
+        // Icônes système CLAIRES : l'app est toujours sombre. Le mode automatique les
+        // mettait en noir sur fond sombre quand le téléphone est en thème clair.
+        val dark = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = dark, navigationBarStyle = dark)
         setContent {
             KApp()
         }

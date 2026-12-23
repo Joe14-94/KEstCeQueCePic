@@ -112,8 +112,10 @@ fun favoritesFromJson(json: String): List<FavPoint> = runCatching {
     val array = JSONArray(json)
     buildList {
         for (i in 0 until array.length()) {
-            val o = array.getJSONObject(i)
-            add(
+            // Une entrée abîmée est sautée : avant, elle vidait toute la liste, et
+            // l'ajout suivant enregistrait cette liste vide.
+            val point = runCatching {
+                val o = array.getJSONObject(i)
                 FavPoint(
                     id = o.getLong("id"),
                     name = o.getString("name"),
@@ -121,12 +123,9 @@ fun favoritesFromJson(json: String): List<FavPoint> = runCatching {
                     lonDeg = o.getDouble("lon"),
                     eleM = o.optInt("ele", 0),
                     custom = o.optBoolean("custom", false),
-                ),
-            )
+                )
+            }.getOrNull()
+            if (point != null) add(point)
         }
     }
 }.getOrDefault(emptyList())
-
-suspend fun Context.setFavoritesJson(json: String) {
-    settingsStore.edit { p -> p[SettingsKeys.FAVORITES_JSON] = json }
-}

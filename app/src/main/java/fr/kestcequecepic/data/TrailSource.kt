@@ -37,10 +37,13 @@ class TrailSource private constructor(
         val rows = ArrayList<Row>(256)
         db.rawQuery(
             "SELECT id, name, sac, geom, lat_min, lat_max, lon_min, lon_max FROM trails " +
-                "WHERE lat_min <= ? AND lat_max >= ? AND lon_min <= ? AND lon_max >= ?",
+                // lat_min >= ? : sans cette borne, SQLite parcourt tout l'index au sud
+                // de la position (jusqu'à 100 ms, contre 3 ms).
+                "WHERE lat_min <= ? AND lat_max >= ? AND lon_min <= ? AND lon_max >= ? AND lat_min >= ?",
             arrayOf(
                 (latDeg + dLat).toString(), (latDeg - dLat).toString(),
                 (lonDeg + dLon).toString(), (lonDeg - dLon).toString(),
+                (latDeg - dLat - MAX_LAT_EXTENT_DEG).toString(),
             ),
         ).use {
             while (it.moveToNext()) {
@@ -57,6 +60,8 @@ class TrailSource private constructor(
     }
 
     companion object {
+        /** Majorant de l'étendue d'un sentier en latitude (max constaté : 0,278°). */
+        private const val MAX_LAT_EXTENT_DEG = 0.5
         private const val ASSET = "trails_europe.db"
         private const val VERSION_ASSET = "trails_version.txt"
 

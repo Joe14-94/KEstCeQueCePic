@@ -59,7 +59,7 @@ fun AboutScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("KEstCeQueCePic", style = MaterialTheme.typography.titleLarge)
-            Text("Version 0.1 — prototype (M0)", style = MaterialTheme.typography.bodySmall)
+            Text("Version ${Changelog.versions.first().versionName}", style = MaterialTheme.typography.bodySmall)
 
             SectionTitle("Vie privée")
             Body(
@@ -91,7 +91,7 @@ fun AboutScreen(onBack: () -> Unit) {
 
             SectionTitle("Sources et crédits")
             Body(
-                "Base des sommets d'Europe embarquée : © Les contributeurs OpenStreetMap, " +
+                "Bases des sommets, cols et sentiers d'Europe embarquées : © Les contributeurs OpenStreetMap, " +
                     "licence ODbL — attribués ici et sur chaque photo prise depuis l'app.",
             )
             Body(
@@ -106,8 +106,8 @@ fun AboutScreen(onBack: () -> Unit) {
             SectionTitle("Boussole imprécise ?")
             Body(
                 "Décrivez un « 8 » avec le téléphone, puis éloignez-vous des masses métalliques " +
-                    "et aimants. Un réglage manuel de décalage magnétique est prévu dans une " +
-                    "prochaine version.",
+                    "et aimants. Si un écart subsiste : visez un sommet connu, ouvrez sa fiche et " +
+                    "touchez « calibrer », ou réglez le décalage dans Réglages > Boussole.",
             )
 
             SectionTitle("Historique des versions")
@@ -146,8 +146,8 @@ fun AboutScreen(onBack: () -> Unit) {
             Body(
                 "Code : GNU GPLv3 — les versions modifiées distribuées doivent publier " +
                     "leurs sources. Sommets : © Les contributeurs OpenStreetMap " +
-                    "(ODbL). Modèle magnétique WMM2025 (NOAA, domaine public). " +
-                    "Terrain à venir : Copernicus DEM.",
+                    "et sentiers (ODbL). Modèle magnétique WMM2025 (NOAA, domaine public). " +
+                    "Terrain : SRTM, GMTED2010 et EU-DEM (tuiles Terrarium).",
             )
             SectionTitle("Signaler un problème")
             val context = LocalContext.current

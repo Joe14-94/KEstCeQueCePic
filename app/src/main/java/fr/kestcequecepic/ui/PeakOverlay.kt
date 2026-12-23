@@ -14,6 +14,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -256,7 +258,12 @@ fun PeakOverlay(
     trails: List<fr.kestcequecepic.core.ProjectedTrail> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
-    Canvas(modifier = modifier.fillMaxSize()) {
+    // Un Canvas est muet pour un lecteur d'écran : on renvoie vers la liste, accessible.
+    val spoken = Modifier.semantics {
+        contentDescription = "Vue augmentée des sommets. Le bouton Liste et recherche " +
+            "donne les mêmes repères sous forme de texte."
+    }
+    Canvas(modifier = modifier.fillMaxSize().then(spoken)) {
         val w = size.width
         val h = size.height
         // Roulis (audit) : si le téléphone est penché, l'image caméra est penchée
@@ -363,18 +370,7 @@ fun PeakOverlay(
             val paths = HashMap<fr.kestcequecepic.core.SacLevel, Path>()
             for (trail in trails) {
                 val path = paths.getOrPut(trail.level) { Path() }
-                var penDown = false
-                for (i in trail.azDeg.indices) {
-                    val azPt = trail.azDeg[i].toDouble()
-                    val usable = trail.visible[i] && proj.mayBeVisible(azPt) &&
-                        proj.project(azPt, trail.elDeg[i].toDouble())
-                    if (!usable) {
-                        penDown = false
-                        continue
-                    }
-                    if (penDown) path.lineTo(proj.x, proj.y) else path.moveTo(proj.x, proj.y)
-                    penDown = true
-                }
+                traceTrail(trail, proj, path::moveTo, path::lineTo)
             }
             val trailStroke = Stroke(
                 width = 2.2.dp.toPx(),
@@ -466,6 +462,28 @@ fun PeakOverlay(
     }
 }
 
+
+/**
+ * Trace un sentier projeté, à l'écran comme sur la photo. Le tracé est COUPÉ (et
+ * non relié) quand un point sort du champ ou est masqué par le relief.
+ */
+internal inline fun traceTrail(
+    trail: fr.kestcequecepic.core.ProjectedTrail,
+    proj: ScreenProjection,
+    moveTo: (Float, Float) -> Unit,
+    lineTo: (Float, Float) -> Unit,
+) {
+    var penDown = false
+    for (i in trail.azDeg.indices) {
+        val az = trail.azDeg[i].toDouble()
+        if (!trail.visible[i] || !proj.mayBeVisible(az) || !proj.project(az, trail.elDeg[i].toDouble())) {
+            penDown = false
+            continue
+        }
+        if (penDown) lineTo(proj.x, proj.y) else moveTo(proj.x, proj.y)
+        penDown = true
+    }
+}
 
 /** Couleur d'un sentier selon sa difficulté (sac_scale OSM). */
 fun sacColor(level: fr.kestcequecepic.core.SacLevel): Color = when (level) {

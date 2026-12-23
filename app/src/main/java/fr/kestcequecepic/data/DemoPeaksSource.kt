@@ -1,33 +1,34 @@
 package fr.kestcequecepic.data
 
+import fr.kestcequecepic.core.FarPoints
+
 /**
- * Jeu de demonstration M0 : une cinquantaine de sommets europeens
- * emblematiques. Coordonnees approchees (precision demo, ~100-500 m).
- *
- * M1 remplacera cette source par la base SQLite des sommets d'Europe
- * (OpenStreetMap, ODbL) embarquee dans l'APK.
+ * Jeu de secours : une soixantaine de repères emblématiques, coordonnées
+ * approchées (~100-500 m). Sert seulement si la base européenne ne s'ouvre pas
+ * (stockage plein, par exemple) — la vue caméra le signale.
  */
 object DemoPeaksSource : PeakSource {
 
-    override fun peaksForView(
-        latDeg: Double,
-        lonDeg: Double,
-        nearRadiusKm: Double,
-        farRadiusKm: Double,
-        farLimit: Int,
-    ): List<Peak> {
-        val near = DEMO.filter { withinRadius(it, latDeg, lonDeg, nearRadiusKm) }
-        val far = DEMO
-            .filter { withinRadius(it, latDeg, lonDeg, farRadiusKm) && it.eleM > 0 }
-            .sortedByDescending { it.eleM }
-            .take(farLimit)
-        return (near + far).distinctBy { it.id }
+    override fun peaksNear(latDeg: Double, lonDeg: Double, radiusKm: Double): List<Peak> =
+        DEMO.filter { withinRadius(it, latDeg, lonDeg, radiusKm) }
+
+    override fun farPoints(latDeg: Double, lonDeg: Double, radiusKm: Double): FarPoints {
+        val far = DEMO.filter { withinRadius(it, latDeg, lonDeg, radiusKm) && it.eleM > 0 }
+        return FarPoints(
+            far.map { it.id }.toLongArray(),
+            far.map { it.latDeg }.toDoubleArray(),
+            far.map { it.lonDeg }.toDoubleArray(),
+            far.map { it.eleM }.toIntArray(),
+        )
     }
 
-    override fun searchByName(normalizedPrefix: String, limit: Int): List<Peak> {
-        if (normalizedPrefix.length < 2) return emptyList()
+    override fun peaksByIds(ids: LongArray): List<Peak> = DEMO.filter { it.id in ids }
+
+    override fun searchByName(tokens: List<String>, limit: Int): List<Peak> {
+        if (tokens.sumOf { it.length } < 2) return emptyList()
         return DEMO
-            .filter { normalizeName(it.name).startsWith(normalizedPrefix) }
+            .filter { p -> normalizeName(p.name).let { n -> tokens.all { it in n } } }
+            .sortedByDescending { it.eleM }
             .take(limit)
     }
 

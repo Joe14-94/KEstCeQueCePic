@@ -1,7 +1,9 @@
-﻿package fr.kestcequecepic.data
+package fr.kestcequecepic.data
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import android.util.Log
+import fr.kestcequecepic.core.FarPoints
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.cos
@@ -37,101 +39,110 @@ class BundledPeakSource private constructor(
             "id, name, name_fr, lat, lon, ele, 'peak'"
         }
 
-    override fun peaksForView(
-        latDeg: Double,
-        lonDeg: Double,
-        nearRadiusKm: Double,
-        farRadiusKm: Double,
-        farLimit: Int,
-    ): List<Peak> {
-        // Autonomie : deux requetes ciblÃ©es au lieu d'un balayage complet
-        // du rayon 300 km (~27 000 sommets autour de Pralognan).
-        val near = queryBox(latDeg, lonDeg, nearRadiusKm, refine = true, limit = 0)
-        val far = queryBox(latDeg, lonDeg, farRadiusKm, refine = false, limit = farLimit)
-        return (near + far).distinctBy { it.id }
+    override fun peaksNear(latDeg: Double, lonDeg: Double, radiusKm: Double): List<Peak> {
+        val cosLat = cosLat(latDeg)
+        return query(
+            "SELECT $selectCols FROM peaks WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?",
+            boxArgs(latDeg, lonDeg, radiusKm),
+        ).filter {
+            val dx = (it.lonDeg - lonDeg) * KM_PER_DEG * cosLat
+            val dy = (it.latDeg - latDeg) * KM_PER_DEG
+            dx * dx + dy * dy <= radiusKm * radiusKm
+        }
     }
 
-    private fun queryBox(
-        latDeg: Double,
-        lonDeg: Double,
-        radiusKm: Double,
-        refine: Boolean,
-        limit: Int,
-    ): List<Peak> {
-        val dLat = radiusKm / 111.32
-        val cosLat = cos(Math.toRadians(latDeg)).coerceAtLeast(0.01)
-        val dLon = radiusKm / (111.32 * cosLat)
-        val sql = buildString {
-            append("SELECT $selectCols FROM peaks ")
-            append("WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? ")
-            if (limit > 0) {
-                append("AND ele IS NOT NULL ORDER BY ele DESC LIMIT ?")
-            }
-        }
-        val args = mutableListOf(
-            (latDeg - dLat).toString(),
-            (latDeg + dLat).toString(),
-            (lonDeg - dLon).toString(),
-            (lonDeg + dLon).toString(),
-        )
-        if (limit > 0) {
-            args.add(limit.toString())
-        }
-
-        val result = ArrayList<Peak>(if (limit > 0) limit else 256)
+    /** L'index (lat, lon, ele) suffit : aucune lecture de la table. */
+    override fun farPoints(latDeg: Double, lonDeg: Double, radiusKm: Double): FarPoints =
         runCatching {
-            val cursor = db.rawQuery(sql, args.toTypedArray())
-            cursor.use {
-                while (it.moveToNext()) {
-                    // Indices : 0=id, 1=name, 2=name_fr, 3=lat, 4=lon, 5=ele, 6=kind.
-                    val lat = it.getDouble(3)
-                    val lon = it.getDouble(4)
-                    if (refine) {
-                        val dx = (lon - lonDeg) * 111.32 * cosLat
-                        val dy = (lat - latDeg) * 111.32
-                        if (dx * dx + dy * dy > radiusKm * radiusKm) continue
-                    }
-                    result.add(readPeak(it))
+            db.rawQuery(
+                "SELECT id, lat, lon, ele FROM peaks " +
+                    "WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? AND ele > 0",
+                boxArgs(latDeg, lonDeg, radiusKm),
+            ).use { c ->
+                val n = c.count
+                val ids = LongArray(n)
+                val lat = DoubleArray(n)
+                val lon = DoubleArray(n)
+                val ele = IntArray(n)
+                var i = 0
+                while (i < n && c.moveToNext()) {
+                    ids[i] = c.getLong(0)
+                    lat[i] = c.getDouble(1)
+                    lon[i] = c.getDouble(2)
+                    ele[i] = c.getInt(3)
+                    i++
                 }
+                FarPoints(ids, lat, lon, ele)
             }
-        }.onFailure { e ->
-            android.util.Log.e("KEstCeQueCePic.DB", "queryBox echoue: ${e.message}", e)
+        }.getOrElse { e ->
+            Log.e(TAG, "farPoints échoué : ${e.message}", e)
+            FarPoints(LongArray(0), DoubleArray(0), DoubleArray(0), IntArray(0))
         }
-        return result
+
+    override fun peaksByIds(ids: LongArray): List<Peak> =
+        ids.toList().chunked(500).flatMap { part ->
+            // Entiers issus de la base elle-même : pas de texte utilisateur ici.
+            query("SELECT $selectCols FROM peaks WHERE id IN (${part.joinToString(",")})", emptyArray())
+        }
+
+    override fun searchByName(tokens: List<String>, limit: Int): List<Peak> {
+        if (tokens.sumOf { it.length } < 2) return emptyList()
+        // Second essai plus lent (~8×), seulement si rien n'est trouvé :
+        // « grossglockner » doit trouver « Großglockner ».
+        return search(tokens, limit, "name_norm", "name_fr_norm")
+            .ifEmpty { search(tokens.map(::foldLetters), limit, foldSql("name_norm"), foldSql("name_fr_norm")) }
     }
 
-    override fun searchByName(normalizedPrefix: String, limit: Int): List<Peak> {
-        if (normalizedPrefix.length < 2) return emptyList()
-        val escaped = normalizedPrefix
-            .replace("\\", "\\\\")
-            .replace("%", "\\%")
-            .replace("_", "\\_")
-        if (escaped.isEmpty()) return emptyList()
-        // DEUX requetes separees (chacune utilise SON index B-tree) puis merge :
-        // un OR sur deux colonnes LIKE forÃ§ait un SCAN complet des 297k lignes
-        // a chaque frappe (mesurÃ© : SCAN peaks + temp b-tree, 35 ms+ par recherche).
-        val pattern = escaped + "%"
-        val byLocal = rawQueryIndexed("name_norm", pattern, limit)
-        val byFr = rawQueryIndexed("name_fr_norm", pattern, limit)
-        return (byLocal + byFr)
-            .distinctBy { it.id }
-            .sortedWith(compareBy({ it.name.length }, { it.name }))
-            .take(limit)
-    }
+    private fun foldSql(column: String): String =
+        LETTER_FOLDS.fold(column) { sql, (from, to) -> "replace($sql, '$from', '$to')" }
 
-    private fun rawQueryIndexed(column: String, pattern: String, limit: Int): List<Peak> {
-        val cursor = db.rawQuery(
-            "SELECT $selectCols FROM peaks " +
-                "WHERE $column LIKE ? ESCAPE '\\' LIMIT ?",
-            arrayOf(pattern, limit.toString()),
+    private fun search(tokens: List<String>, limit: Int, name: String, nameFr: String): List<Peak> {
+        fun esc(s: String) = s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        val phrase = esc(tokens.joinToString(" "))
+        val args = ArrayList<String>()
+        fun allTokens(col: String): String = tokens.joinToString(" AND ", "(", ")") {
+            args.add("%" + esc(it) + "%")
+            "$col LIKE ? ESCAPE '\\'"
+        }
+        val where = allTokens(name) + " OR " + allTokens(nameFr)
+        // Les deux noms, ponctuation ramenée à des espaces, encadrés d'espaces.
+        val words = "' ' || replace(replace($name || ' / ' || ifnull($nameFr, ''), " +
+            "'-', ' '), '''', ' ') || ' '"
+        args.add(phrase)
+        args.add(phrase)
+        args.add("% $phrase %")
+        args.add("$phrase%")
+        args.add("% $phrase%")
+        args.add(limit.toString())
+        return query(
+            "SELECT $selectCols FROM peaks WHERE $where ORDER BY CASE " +
+                "WHEN $name LIKE ? ESCAPE '\\' OR $nameFr LIKE ? ESCAPE '\\' THEN 0 " +
+                "WHEN $words LIKE ? ESCAPE '\\' THEN 1 " +
+                "WHEN $name LIKE ? ESCAPE '\\' THEN 2 " +
+                "WHEN $words LIKE ? ESCAPE '\\' THEN 3 ELSE 4 END, " +
+                "ifnull(ele, 0) DESC LIMIT ?",
+            args.toTypedArray(),
         )
-        val result = ArrayList<Peak>(limit)
-        cursor.use {
-            while (it.moveToNext()) {
-                result.add(readPeak(it))
-            }
+    }
+
+    private fun cosLat(latDeg: Double): Double = cos(Math.toRadians(latDeg)).coerceAtLeast(0.01)
+
+    private fun boxArgs(latDeg: Double, lonDeg: Double, radiusKm: Double): Array<String> {
+        val dLat = radiusKm / KM_PER_DEG
+        val dLon = radiusKm / (KM_PER_DEG * cosLat(latDeg))
+        return arrayOf(
+            (latDeg - dLat).toString(), (latDeg + dLat).toString(),
+            (lonDeg - dLon).toString(), (lonDeg + dLon).toString(),
+        )
+    }
+
+    private fun query(sql: String, args: Array<String>): List<Peak> = runCatching {
+        db.rawQuery(sql, args).use { c ->
+            buildList { while (c.moveToNext()) add(readPeak(c)) }
         }
-        return result
+    }.getOrElse { e ->
+        Log.e(TAG, "requête échouée : ${e.message}", e)
+        emptyList()
     }
 
     private fun readPeak(cursor: android.database.Cursor): Peak = Peak(
@@ -145,6 +156,8 @@ class BundledPeakSource private constructor(
     )
 
     companion object {
+        private const val TAG = "KEstCeQueCePic.DB"
+        private const val KM_PER_DEG = 111.32
         private const val ASSET = "peaks_europe.db"
         private const val VERSION_ASSET = "peaks_version.txt"
 
@@ -185,17 +198,4 @@ class BundledPeakSource private constructor(
             )
         }
     }
-}
-
-/**
- * Choisit la source de donnees : base europeenne embarquee si presente,
- * sinon jeu de demonstration (APK construit avant la M1, tests, etc.).
- */
-object PeakSourceFactory {
-    fun create(context: Context): PeakSource =
-        if (BundledPeakSource.available(context)) {
-            BundledPeakSource.open(context)
-        } else {
-            DemoPeaksSource
-        }
 }

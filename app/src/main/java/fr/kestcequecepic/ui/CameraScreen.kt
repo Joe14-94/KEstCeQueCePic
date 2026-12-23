@@ -60,7 +60,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,6 +77,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.kestcequecepic.AppViewModel
@@ -272,7 +273,6 @@ fun CameraScreen(
 
     val textMeasurer = rememberTextMeasurer()
     val metrics = rememberOverlayMetrics()
-    val scope = rememberCoroutineScope()
     var screenSize by remember { mutableStateOf(IntSize.Zero) }
 
     // Orientation de l'ecran : suit l'auto-rotation du systeme (portrait et
@@ -311,11 +311,11 @@ fun CameraScreen(
     var sensorPhysH by remember { mutableStateOf(0f) }
     var sensorFocal by remember { mutableStateOf(0f) }
     var zoomRatio by remember { mutableStateOf(1f) }
+    var maxZoom by remember { mutableStateOf(1f) } // limite réelle, connue à l'ouverture
     var torchOn by remember { mutableStateOf(false) }
 
-    // Rotation d'ecran : axes capteurs + rotation cible des captures photo.
-    LaunchedEffect(configuration, displayRotation) {
-        vm.onDisplayRotationChanged(displayRotation)
+    // Rotation d'ecran : rotation cible des captures photo.
+    LaunchedEffect(imageCapture, displayRotation) {
         imageCapture?.targetRotation = displayRotation
     }
 
@@ -373,8 +373,9 @@ fun CameraScreen(
         favorites.any { it.id == liveSight!!.peak.id }
 
     // ETA + accessibilité calculés à la demande quand une fiche s'ouvre.
-    var etaInfo by remember { mutableStateOf<AppViewModel.EtaInfo?>(null) }
-    LaunchedEffect(liveSight?.peak?.id) {
+    // Remis à zéro d'un repère à l'autre, recalculé tous les 100 m parcourus.
+    var etaInfo by remember(liveSight?.peak?.id) { mutableStateOf<AppViewModel.EtaInfo?>(null) }
+    LaunchedEffect(liveSight?.peak?.id, liveSight?.let { (it.groundDistKm * 10).roundToInt() }) {
         etaInfo = liveSight?.let { vm.computeEtaFor(it) }
     }
 
@@ -394,6 +395,8 @@ fun CameraScreen(
         val snapW = screenSize.width.toFloat()
         val snapH = screenSize.height.toFloat()
         val snapHorizon = horizon
+        val snapTrails = trails
+        val snapMetrics = overlayMetrics
         capture.takePicture(
             ContextCompat.getMainExecutor(context),
             object : ImageCapture.OnImageCapturedCallback() {
@@ -401,25 +404,31 @@ fun CameraScreen(
                     val rotation = image.imageInfo.rotationDegrees
                     // Audit : toBitmap() en pleine résolution (50 Mpx) sur le thread
                     // principal = saccades/OOM. On décode sur IO.
-                    scope.launch(Dispatchers.IO) {
-                        val bitmap = image.toBitmap()
-                        image.close()
-                        val result = PhotoSaver.saveWithOverlay(
-                            context = context,
-                            photo = bitmap,
-                            rotationDegrees = rotation,
-                            screenW = snapW,
-                            screenH = snapH,
-                            angles = snapAngles,
-                            hFovDeg = snapFov,
-                            vFovDeg = overlayMetrics.vFovDeg.toDouble(),
-                            sights = snapSights,
-                            metrics = overlayMetrics,
-                            horizonAngles = snapHorizon,
-                            rollDeg = snapAngles.rollDeg.toFloat(), // roulis AU DECLENCHEMENT
-                        )
+                    // Portée du ViewModel : quitter l'écran n'annule plus la photo.
+                    vm.viewModelScope.launch(Dispatchers.IO) {
+                        val result = runCatching {
+                            val bitmap = image.use { it.toBitmap() }
+                            PhotoSaver.saveWithOverlay(
+                                context = context.applicationContext,
+                                photo = bitmap,
+                                rotationDegrees = rotation,
+                                screenW = snapW,
+                                screenH = snapH,
+                                angles = snapAngles,
+                                hFovDeg = snapFov,
+                                vFovDeg = snapMetrics.vFovDeg,
+                                sights = snapSights,
+                                metrics = snapMetrics,
+                                horizonAngles = snapHorizon,
+                                trails = snapTrails,
+                                rollDeg = snapAngles.rollDeg.toFloat(), // roulis AU DECLENCHEMENT
+                            )
+                        }.getOrElse { e ->
+                            // Mémoire insuffisante comprise : un message, pas un plantage.
+                            "Échec de la photo : ${e.message ?: e.javaClass.simpleName}"
+                        }
                         withContext(Dispatchers.Main) {
-                            Toast.makeText(context, result, Toast.LENGTH_LONG).show()
+                            Toast.makeText(context.applicationContext, result, Toast.LENGTH_LONG).show()
                         }
                     }
                 }
@@ -435,6 +444,12 @@ fun CameraScreen(
         )
     }
 
+    // pointerInput(Unit) garde pour toujours les valeurs de la PREMIÈRE composition :
+    // le tap était testé avec le cap de l'ouverture de l'écran, pas le cap courant.
+    val tapAngles by rememberUpdatedState(correctedAngles)
+    val tapMetrics by rememberUpdatedState(overlayMetrics)
+    val tapSelect by rememberUpdatedState(onSelectSight)
+
     Box(
         Modifier
             .fillMaxSize()
@@ -442,22 +457,22 @@ fun CameraScreen(
             .onSizeChanged { screenSize = it }
             .pointerInput(Unit) {
                 detectTransformGestures { _, _, gesture, _ ->
-                    zoomRatio = (zoomRatio * gesture).coerceIn(1f, 8f)
+                    zoomRatio = (zoomRatio * gesture).coerceIn(1f, maxZoom)
                 }
             }
             .pointerInput(Unit) {
                 detectTapGestures { tap ->
-                    onSelectSight(
+                    tapSelect(
                         peakAt(
                             tap = tap,
                             w = screenSize.width.toFloat(),
                             h = screenSize.height.toFloat(),
-                            centerAz = correctedAngles.azimuthDeg,
-                            centerEl = -correctedAngles.pitchDeg,
+                            centerAz = tapAngles.azimuthDeg,
+                            centerEl = -tapAngles.pitchDeg,
                             sights = sights,
                             measurer = textMeasurer,
-                            m = overlayMetrics,
-                            rollDeg = angles.rollDeg.toFloat(),
+                            m = tapMetrics,
+                            rollDeg = tapAngles.rollDeg.toFloat(),
                         ),
                     )
                 }
@@ -465,8 +480,11 @@ fun CameraScreen(
     ) {
         if (cameraGranted) {
             CameraPreview(
-                onReady = { control, physW, physH, focal, capture ->
+                onReady = { control, physW, physH, focal, capture, cameraMaxZoom ->
                     cameraControl = control
+                    // Au-delà de cette limite la caméra refuse le zoom, mais les
+                    // étiquettes, elles, s'écartaient quand même.
+                    maxZoom = cameraMaxZoom.coerceIn(1f, 8f)
                     // Dimensions physiques REELLES du capteur (mm, paysage) :
                     // servent au calcul du FOV visible apres recadrage FILL_CENTER.
                     sensorPhysW = physW
@@ -624,7 +642,7 @@ private fun readSensorGeometry(cameraInfo: androidx.camera.core.CameraInfo): Tri
 
 @Composable
 private fun CameraPreview(
-    onReady: (CameraControl?, Float, Float, Float, ImageCapture?) -> Unit,
+    onReady: (CameraControl?, Float, Float, Float, ImageCapture?, Float) -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -665,7 +683,8 @@ private fun CameraPreview(
                     // Dimensions physiques REELLES du capteur (mm, paysage) +
                     // focale (mm) — servent au calcul du FOV visible (FILL_CENTER).
                     val (physW, physH, focal) = readSensorGeometry(camera.cameraInfo)
-                    onReady(camera.cameraControl, physW, physH, focal, imageCapture)
+                    val cameraMaxZoom = camera.cameraInfo.zoomState.value?.maxZoomRatio ?: 1f
+                    onReady(camera.cameraControl, physW, physH, focal, imageCapture, cameraMaxZoom)
                     android.util.Log.i(
                         "KEstCeQueCePic.CAM",
                         "physW=$physW physH=$physH focal=$focal mm",
@@ -675,6 +694,39 @@ private fun CameraPreview(
             ContextCompat.getMainExecutor(context),
         )
     }
+}
+
+/** Avertissements du bandeau, identiques en portrait et en paysage. */
+private fun statusNotices(
+    dataSource: DataSource,
+    powerSave: Boolean,
+    wmmExpired: Boolean,
+    compassBlocked: Boolean,
+    compassDisturbed: Boolean,
+    compassNeedsCalibration: Boolean,
+    noMagneticNorth: Boolean,
+): List<String> = buildList {
+    // Les plus graves d'abord : en paysage, seules deux lignes sont affichées.
+    if (compassBlocked) {
+        add(
+            "BOUSSOLE BLOQUÉE PAR LE SYSTÈME — vérifiez la tuile " +
+                "« Capteurs désactivés » et l'économiseur de batterie, " +
+                "puis rouvrez cet écran",
+        )
+    }
+    when (dataSource) {
+        DataSource.PREPARING_EUROPE -> add("préparation des sommets d'Europe…")
+        DataSource.DEMO -> add(
+            "BASE D'EUROPE ILLISIBLE : une soixantaine de repères de secours seulement — " +
+                "libérez de l'espace de stockage puis relancez l'application",
+        )
+        DataSource.EUROPE -> Unit
+    }
+    if (noMagneticNorth) add("nord non magnétique — calibrez manuellement")
+    if (compassNeedsCalibration) add("boussole à calibrer : décrivez un 8 avec le téléphone")
+    if (compassDisturbed) add("boussole perturbée")
+    if (powerSave) add("mode éco batterie (<15 %) : capteurs ralentis")
+    if (wmmExpired) add("modèle magnétique WMM au-delà de 2030 — précision réduite")
 }
 
 /** Bandeau d'etat en haut de l'ecran : position, altitude, cap, actions. */
@@ -698,6 +750,10 @@ private fun StatusOverlay(
     onPeakList: () -> Unit,
     onSettings: () -> Unit,
 ) {
+    val notices = statusNotices(
+        dataSource, powerSave, wmmExpired, compassBlocked, compassDisturbed, compassNeedsCalibration,
+        noMagneticNorth = position != null && hasOrientationSensor && !hasAbsoluteNorth,
+    )
     Row(
         Modifier
             .fillMaxWidth()
@@ -706,7 +762,7 @@ private fun StatusOverlay(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (isLandscape) {
-            // PAYSAGE : pilule compacte sur UNE ligne — les noms de sommets
+            // PAYSAGE : pilule compacte (une ligne, plus les alertes) — les noms de sommets
             // passent derrière et restent lisibles.
             Surface(
                 color = Color(0xCC0F1B20),
@@ -714,15 +770,25 @@ private fun StatusOverlay(
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier.weight(1f),
             ) {
-                Text(
-                    text = statusText(
-                        position, locationGranted, gpsEnabled,
-                        hasOrientationSensor, hasAbsoluteNorth, cameraAzDeg,
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                )
+                Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                    Text(
+                        text = statusText(
+                            position, locationGranted, gpsEnabled,
+                            hasOrientationSensor, hasAbsoluteNorth, cameraAzDeg,
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                    )
+                    if (notices.isNotEmpty()) {
+                        Text(
+                            notices.joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFFFC178),
+                            maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         } else {
             // PORTRAIT : bloc complet (titre, position, avis).
@@ -745,33 +811,6 @@ private fun StatusOverlay(
                         ),
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    val notices = buildList {
-                        if (dataSource == DataSource.PREPARING_EUROPE) {
-                            add("préparation des sommets d'Europe…")
-                        }
-                        if (powerSave) {
-                            add("mode éco batterie (<15 %) : capteurs ralentis")
-                        }
-                        if (wmmExpired) {
-                            add("modèle magnétique WMM au-delà de 2030 — précision réduite")
-                        }
-                        if (compassBlocked) {
-                            add(
-                                "BOUSSOLE BLOQUÉE PAR LE SYSTÈME — vérifiez la tuile " +
-                                    "« Capteurs désactivés » et l'économiseur de batterie, " +
-                                    "puis rouvrez cet écran",
-                            )
-                        }
-                        if (compassDisturbed) {
-                            add("boussole perturbée")
-                        }
-                        if (compassNeedsCalibration) {
-                            add("boussole à calibrer : décrivez un 8 avec le téléphone")
-                        }
-                        if (position != null && hasOrientationSensor && !hasAbsoluteNorth) {
-                            add("nord non magnétique — calibrez manuellement")
-                        }
-                    }
                     if (notices.isNotEmpty()) {
                         Text(
                             notices.joinToString(" · "),

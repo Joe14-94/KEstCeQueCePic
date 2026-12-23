@@ -72,6 +72,13 @@ class Enu(val e: Double, val n: Double, val u: Double) {
         get() = sqrt(e * e + n * n)
 }
 
+/**
+ * Relèvement apparent (deg) dû à la réfraction atmosphérique standard, à ajouter
+ * à une élévation géométrique. Même hypothèse (rayon 7/6) que la ligne de crête :
+ * sans lui, un sommet à 200 km était dessiné 0,13° sous sa propre crête.
+ */
+fun refractionDeg(distM: Double): Double = Math.toDegrees(distM / (2.0 * 6371000.0) / 7.0)
+
 /** Ramene un angle dans l'intervalle [-180, 180[. */
 fun wrap180(deg: Double): Double = ((deg + 540.0) % 360.0) - 180.0
 

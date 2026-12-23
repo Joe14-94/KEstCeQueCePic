@@ -44,6 +44,7 @@ import fr.kestcequecepic.core.trueAzimuthDeg
 import fr.kestcequecepic.core.wrap180
 import fr.kestcequecepic.data.PeakSight
 import fr.kestcequecepic.data.Visibility
+import kotlinx.coroutines.delay
 
 /**
  * Liste des sommets autour (triés par distance) + recherche par nom.
@@ -69,7 +70,12 @@ fun PeakListScreen(
     SensorsWhileVisible(vm)
 
     LaunchedEffect(query) {
-        results = if (query.isBlank()) null else vm.searchSights(query)
+        if (query.isBlank()) {
+            results = null
+        } else {
+            delay(200) // une recherche par pause de frappe, pas par lettre
+            results = vm.searchSights(query)
+        }
     }
 
     Scaffold(
@@ -112,7 +118,7 @@ fun PeakListScreen(
             if (items.isEmpty()) {
                 Text(
                     text = if (results == null) {
-                        "Aucun sommet dans un rayon de 300 km.\nVérifiez votre position (icône crayon sur la vue caméra)."
+                        "Aucun repère à proximité.\nVérifiez votre position (icône crayon sur la vue caméra)."
                     } else {
                         "Aucun sommet ne correspond à cette recherche."
                     },

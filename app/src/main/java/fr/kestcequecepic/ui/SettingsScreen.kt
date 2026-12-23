@@ -87,8 +87,8 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onDiagnostics: () -> Un
                 onCheckedChange = { vm.setShowSaddles(it) },
             )
             Text(
-                "Dans les zones très denses (Alpes), les sommets les plus élevés " +
-                    "gardent la priorité d'affichage.",
+                "Règle le nombre de sommets lointains (plus de 15 km), choisis parmi ceux que " +
+                    "le relief ne cache pas, dans chaque direction. Vos favoris passent en premier.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -267,8 +267,8 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onDiagnostics: () -> Un
                         "Base des sommets d'Europe active.\n" +
                             "Données © Les contributeurs OpenStreetMap, licence ODbL."
                     DataSource.DEMO ->
-                        "Jeu de démonstration (~60 sommets emblématiques).\n" +
-                            "La base complète des sommets d'Europe arrive avec la M1."
+                        "Base d'Europe illisible : une soixantaine de repères de secours seulement.\n" +
+                            "Libérez de l'espace de stockage puis relancez l'application."
                 },
                 style = MaterialTheme.typography.bodyMedium,
             )

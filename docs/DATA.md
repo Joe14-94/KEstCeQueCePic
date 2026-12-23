@@ -1,59 +1,46 @@
-# Plan de données — KEstCeQueCePic
+# Données embarquées — KEstCeQueCePic
 
-Objectif : **tout embarquer dans l'APK** (modèle B), couverture Europe.
+Tout est dans l'APK (`app/src/main/assets/`), couverture Europe. Aucun téléchargement.
 
-## M1 — Sommets d'Europe (OpenStreetMap)
+| Fichier | Contenu | Taille brute |
+|---|---|---|
+| `peaks_europe.db` | 376 613 repères nommés, dont 32 666 cols | 57 Mo |
+| `trails_europe.db` | 640 932 sentiers passant à < 150 m d'un sommet ou col nommé | 102 Mo |
+| `terrain/*.bin` | 741 tuiles d'altitude 2° × 2° | 341 Mo (~68 Mo compressés) |
 
-- **Source** : Overpass API — `node[natural=peak][name]` sur boîtes englobantes
-  par grands secteurs (pour contourner les limites de temps de réponse).
-- **Test de faisabilité** : requête Corse → `data-pipeline/raw/peaks_corse.json`
-  (script `data-pipeline/scripts/test_overpass_corse.py`).
-- **Volumétrie attendue** : 300 000 – 800 000 sommets nommés en Europe ;
-  SQLite ≈ 40–80 Mo brut, ≈ 20–40 Mo compressé dans l'APK.
-- **Schéma cible** :
-  `peaks(id INTEGER PK, name TEXT, lat REAL, lon REAL, ele INTEGER)`
-  + index de recherche par boîte englobante (latitude/longitude).
-- **Tags utiles** : `name`, `ele` (altitude), éventuellement `name:fr` / priorité
-  de la langue locale.
-- **Licence** : ODbL — attribution obligatoire « © Les contributeurs
-  OpenStreetMap » (écran À propos ✓).
+APK release : ~194 Mo. Au premier lancement, les deux bases SQLite sont copiées dans
+l'espace privé de l'application (~160 Mo de plus sur le téléphone) ; le terrain est lu
+directement dans l'APK.
 
-## M2 — Terrain (silhouettes d'horizon)
+## Sommets et cols
 
-- **Source** : Copernicus DEM GLO-30 (tuiles 1°×1°, accès libre sur AWS,
-  sans compte) — « Contains modified Copernicus data ».
-- **Résolutions envisagées** :
-  - 15 arc-secondes (~460 m/pixel) sur l'Europe : ≈ 120–160 Mo compressé ;
-  - 30 arc-secondes (~1 km) : ≈ 35–50 Mo compressé.
-- **Décision** : viser 15" ; retomber sur 30" si l'APK dépasse ~200 Mo.
-- **Stockage** : `app/src/main/assets/terrain/` (lecture directe via
-  `AssetManager`, pas de copie au premier lancement).
-- **Rendu** : échantillonnage de rayons d'azimut (tous les ~0,2°) sur
-  100–200 km, élévation max par direction → silhouette polygone sous Canvas.
+- Source : OpenStreetMap via Overpass (`natural=peak`, `natural=saddle`, avec `name`).
+- Table `peaks(id, name, name_fr, name_norm, name_fr_norm, lat, lon, ele, kind)`.
+- `ele` vaut 0 quand OSM ne donne pas l'altitude (~1/3 des cols) : l'application prend
+  alors le sol du modèle de terrain.
+- Scripts : `fetch_peaks_europe.py`, `fetch_saddles_europe.py`, `build_peaks_db.py`.
 
-## Taille APK cible
+## Sentiers
 
-| Composant | Estimation |
-|---|---|
-| Code + UI | ~10 Mo |
-| Sommets Europe | ~20–40 Mo |
-| Terrain 15" | ~120–160 Mo |
-| **Total** | **≈ 100–200 Mo** |
+- Source : OpenStreetMap, avec la difficulté `sac_scale` quand elle est renseignée.
+- **Limite connue** : seuls les sentiers proches d'un repère nommé sont inclus. Autour de
+  Pralognan, cela représente ~21 % des kilomètres de sentiers présents dans OSM. L'absence
+  d'un sentier dans l'application ne prouve donc pas qu'il n'existe pas.
+- Scripts : `fetch_trails_europe.py`, `build_trails_db.py`.
 
-Un APK > 150 Mo n'est plus publiable tel quel sur Google Play, mais se
-distribue très bien en APK direct ou via F-Droid (limite ~200 Mo) — cohérent
-avec l'objectif « zéro traceur » (Google Play lui-même profile les
-installations).
+## Terrain
 
-## M2 (livr� en v0.3.0) � Terrain
+- Source : tuiles « Terrarium » z8 du jeu AWS Open Data *Terrain Tiles* (SRTM et GMTED2010,
+  domaine public ; EU-DEM en Europe : « Contains modified Copernicus data »).
+- Encodage constaté : `altitude = (R*256 + G) - 32768` (vérifié sur Chamonix 1041 m,
+  Sallanches 562 m, Mont Blanc 4616 m).
+- Grille : 15 secondes d'arc (~460 m/pixel), uint16 little-endian, ligne 0 = nord,
+  altitudes bornées à [0, 9000] m.
+- **Limite connue** : à cette résolution les sommets aigus sont rabotés (Mont Blanc 4616 m
+  au lieu de 4807 m) et les falaises disparaissent. La pente ne suffit pas à juger un accès.
+- Contrat application / pipeline : `data/TerrainSource.kt` et `build_terrain_pack.py`.
 
-- **Source effective** : tuiles � Terrarium � z8 du jeu AWS Open Data *Terrain Tiles*
-  (sources primaires SRTM et GMTED2010 � **domaine public**, meilleure licence que le
-  Copernicus initialement pr�vu ; ~100 m/pixel natifs).
-- **Encodage constat� empiriquement** (le d�codage terrarium document� ne correspond
-  pas au contenu servi) : `altitude = (R*256 + G) - 32768` � valid� sur Chamonix 1041 m,
-  Sallanches 562 m, Mont Blanc 4616 m.
-- **Grille embarqu�e** : 741 tuiles de 2� � 2� � 15 arc-secondes (~460 m/pixel),
-  uint16 little-endian, ligne 0 = nord, clamp�es [0, 9000] m.
-- **Contrat app ? pipeline** : `data/TerrainSource.kt` ? `build_terrain_pack.py`.
-- Volume : 341,5 Mo bruts ? ~68 Mo compress�s dans l'APK (release 92 Mo au total).
+## Licences
+
+Sommets, cols et sentiers : © Les contributeurs OpenStreetMap, ODbL (attribution dans
+l'écran À propos et sur chaque photo). Modèle magnétique WMM2025 : NOAA/NCEI, domaine public.
