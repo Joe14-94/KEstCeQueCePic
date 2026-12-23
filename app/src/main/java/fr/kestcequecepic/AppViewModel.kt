@@ -442,7 +442,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         withContext(Dispatchers.Default) {
             val pos = position.value?.let { observerView(it) } ?: return@withContext null
             val s = settings.value
-            // Altitude absente de la base (~1/3 des cols) : sol du DEM. Avant, le
+            // Altitude absente de la base (~16 % des cols) : sol du DEM. Avant, le
             // repère était supposé à 1 m, d'où une descente fictive énorme.
             val targetAltM = if (sight.peak.eleM > 0) sight.peak.eleM.toDouble()
             else terrainAltOrNull(sight.peak.latDeg, sight.peak.lonDeg) ?: pos.altM
@@ -930,7 +930,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         kind: MarkerKind = MarkerKind.PEAK,
         nameLang: Int = 0,
     ): PeakSight {
-        // Altitude absente de la base (~1/3 des cols, 0 m en base) : le sol du
+        // Altitude absente de la base (~16 % des cols, 0 m en base) : le sol du
         // DEM, sinon le point était dessiné au niveau de la mer, sous le relief.
         val tgtAlt = if (eleM > 0) eleM.toDouble() else terrainAltOrNull(latDeg, lonDeg) ?: 0.0
         val enu = GeoMath.enuOf(pos.latDeg, pos.lonDeg, pos.altM, latDeg, lonDeg, tgtAlt)

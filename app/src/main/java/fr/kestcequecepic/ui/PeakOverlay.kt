@@ -123,6 +123,7 @@ fun layoutPeaks(
     sights: List<PeakSight>,
     measurer: TextMeasurer,
     m: OverlayMetrics,
+    selectedId: Long? = null, // repère choisi : montré même si le relief le masque
 ): List<PeakLayout> {
     if (w <= 0f || h <= 0f) return emptyList()
     val proj = ScreenProjection(w, h, m.hFovDeg, m.vFovDeg, centerAz, centerEl)
@@ -130,7 +131,7 @@ fun layoutPeaks(
     val out = ArrayList<PeakLayout>(sights.size)
 
     for (sight in sights) {
-        if (sight.visibility == Visibility.HIDDEN) continue // fortement masqué : invisible
+        if (sight.visibility == Visibility.HIDDEN && sight.peak.id != selectedId) continue
         if (!proj.mayBeVisible(sight.azDeg) || !proj.project(sight.azDeg, sight.elDeg)) continue
         val px = proj.x
         val py = proj.y
@@ -168,6 +169,8 @@ fun layoutPeaks(
     }
     return out
 }
+
+private val SELECTED_COLOR = Color(0xFFFFC178)
 
 /** Marge laterale (fraction de la largeur) : une etiquette part a droite de son repere. */
 internal const val SIDE_MARGIN = 0.17f
@@ -214,6 +217,7 @@ fun peakAt(
     measurer: TextMeasurer,
     m: OverlayMetrics,
     rollDeg: Float = 0f,
+    selectedId: Long? = null,
 ): PeakSight? {
     // L'overlay est dessiné tourné de -roll ; pour tester le tap, on remet le
     // point dans le repère de l'overlay (rotation inverse autour du centre).
@@ -230,7 +234,7 @@ fun peakAt(
     } else {
         tap
     }
-    val layouts = layoutPeaks(w, h, centerAz, centerEl, sights, measurer, m)
+    val layouts = layoutPeaks(w, h, centerAz, centerEl, sights, measurer, m, selectedId)
     layouts
         .filter { it.hitRect.contains(tapLocal) }
         .minByOrNull { (it.marker - tapLocal).getDistanceSquared() }
@@ -256,6 +260,7 @@ fun PeakOverlay(
     metrics: OverlayMetrics,
     horizon: FloatArray? = null,
     trails: List<fr.kestcequecepic.core.ProjectedTrail> = emptyList(),
+    selectedId: Long? = null,
     modifier: Modifier = Modifier,
 ) {
     // Un Canvas est muet pour un lecteur d'écran : on renvoie vers la liste, accessible.
@@ -383,15 +388,15 @@ fun PeakOverlay(
         }
 
         // --- Sommets (positions partagees avec le test de tap) ---
-        val items = layoutPeaks(w, h, centerAz, centerEl, sights, textMeasurer, m)
+        val items = layoutPeaks(w, h, centerAz, centerEl, sights, textMeasurer, m, selectedId)
         for (item in items) {
-            if (item.sight.visibility == Visibility.HIDDEN) continue
+            val selected = item.sight.peak.id == selectedId
             // Profondeur visuelle : 1er plan / 2nd plan / arriere-plan
             // (couleurs), sommets faiblement masques (grises).
             val (stemArgb, dotArgb) = markerColors(item.sight)
             val stemColor = Color(stemArgb)
             val dotColor = Color(dotArgb)
-            val textAlpha = labelAlpha(item.sight)
+            val textAlpha = if (selected) 1f else labelAlpha(item.sight)
             drawLine(
                 color = stemColor,
                 start = Offset(
@@ -406,6 +411,14 @@ fun PeakOverlay(
                 radius = m.dotRadiusPx * dotScale(item.sight),
                 center = item.marker,
             )
+            if (selected) {
+                drawCircle(
+                    color = SELECTED_COLOR,
+                    radius = 9.dp.toPx(),
+                    center = item.marker,
+                    style = Stroke(width = 2.5.dp.toPx()),
+                )
+            }
 
             // Lisibilité en plein soleil : fond sombre arrondi + halo noir
             // derrière le texte (standard des applications AR).
@@ -426,6 +439,15 @@ fun PeakOverlay(
                 cornerRadius = CornerRadius(6.dp.toPx()),
                 style = Fill,
             )
+            if (selected) {
+                drawRoundRect(
+                    color = SELECTED_COLOR,
+                    topLeft = Offset(bgRect.left, bgRect.top),
+                    size = Size(bgRect.width, bgRect.height),
+                    cornerRadius = CornerRadius(6.dp.toPx()),
+                    style = Stroke(width = 2.dp.toPx()),
+                )
+            }
             // Halo : passe 1 contour noir épais, passe 2 texte blanc plein.
             drawText(
                 item.nameLayout,

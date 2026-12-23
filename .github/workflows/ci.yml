@@ -10,12 +10,31 @@ jobs:
   verifier:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash # avec pipefail : « tee » ne masque pas un échec
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
           cache: gradle
       # « sh » : gradlew n'est pas marqué exécutable (dépôt créé sous Windows).
-      - run: sh ./gradlew --no-daemon testDebugUnitTest lintDebug
+      - name: Tests unitaires
+        run: sh ./gradlew --no-daemon testDebugUnitTest 2>&1 | tee tests.log
+      - name: Lint
+        if: success() || failure()
+        run: sh ./gradlew --no-daemon lintDebug 2>&1 | tee lint.log
+      # Le journal complet exige un compte GitHub ; cette annotation est publique.
+      - name: Raison de l'échec
+        if: failure()
+        run: |
+          for f in tests.log lint.log; do
+            [ -f "$f" ] || continue
+            reason=$(grep -vE '^(w:|> Task .*(UP-TO-DATE|NO-SOURCE)?$)' "$f" \
+              | grep -E -A12 'FAILED|went wrong|^e: |Error:|error:' | head -c 3500 || true)
+            [ -n "$reason" ] || continue
+            reason=${reason//'%'/%25}; reason=${reason//$'\r'/}; reason=${reason//$'\n'/%0A}
+            echo "::error title=$f::$reason"
+          done

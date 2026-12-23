@@ -2,7 +2,6 @@ package fr.kestcequecepic.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -21,7 +20,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -31,7 +29,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -56,7 +53,6 @@ fun ManualPositionScreen(vm: AppViewModel, onBack: () -> Unit) {
     var alt by remember {
         mutableStateOf(position?.altM?.takeIf { it != 0.0 }?.let { fmt0(it) } ?: "")
     }
-    var manualEnabled by remember { mutableStateOf(position?.isManual ?: false) }
     var waypointName by remember { mutableStateOf("") }
 
     // POI perso enregistrés : choisir un point existant remplit les champs.
@@ -165,10 +161,11 @@ fun ManualPositionScreen(vm: AppViewModel, onBack: () -> Unit) {
                     }
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = manualEnabled, onCheckedChange = { manualEnabled = it })
-                Text("Activer la position manuelle", Modifier.padding(start = 8.dp))
-            }
+            val isManual = position?.isManual == true
+            Text(
+                if (isManual) "Position manuelle en cours d'utilisation."
+                else "L'application utilise actuellement le GPS.",
+            )
 
             val parsedLat = lat.replace(',', '.').toDoubleOrNull()
             val parsedLon = lon.replace(',', '.').toDoubleOrNull()
@@ -178,8 +175,6 @@ fun ManualPositionScreen(vm: AppViewModel, onBack: () -> Unit) {
 
             Button(
                 onClick = {
-                    // Le bouton principal active TOUJOURS la position manuelle
-                    // (comportement attendu « enregistrer et utiliser »).
                     vm.setManualPosition(
                         true,
                         parsedLat ?: 0.0,
@@ -190,15 +185,17 @@ fun ManualPositionScreen(vm: AppViewModel, onBack: () -> Unit) {
                 },
                 enabled = valid,
             ) {
-                Text("Enregistrer et utiliser")
+                Text("Utiliser cette position")
             }
-            TextButton(
-                onClick = {
-                    vm.setManualPosition(false, parsedLat ?: 0.0, parsedLon ?: 0.0, 0f)
-                    onBack()
-                },
-            ) {
-                Text("Revenir au GPS")
+            if (isManual) {
+                TextButton(
+                    onClick = {
+                        vm.setManualPosition(false, parsedLat ?: 0.0, parsedLon ?: 0.0, 0f)
+                        onBack()
+                    },
+                ) {
+                    Text("Revenir au GPS")
+                }
             }
             if (valid) {
                 TextButton(

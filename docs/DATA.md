@@ -16,7 +16,7 @@ directement dans l'APK.
 
 - Source : OpenStreetMap via Overpass (`natural=peak`, `natural=saddle`, avec `name`).
 - Table `peaks(id, name, name_fr, name_norm, name_fr_norm, lat, lon, ele, kind)`.
-- `ele` vaut 0 quand OSM ne donne pas l'altitude (~1/3 des cols) : l'application prend
+- `ele` vaut 0 quand OSM ne donne pas l'altitude (16 % des cols, 15 % des sommets) : l'application prend
   alors le sol du modèle de terrain.
 - Scripts : `fetch_peaks_europe.py`, `fetch_saddles_europe.py`, `build_peaks_db.py`.
 

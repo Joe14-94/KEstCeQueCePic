@@ -29,6 +29,20 @@ object Changelog {
 
     val versions: List<AppVersion> = listOf(
         AppVersion(
+            versionCode = 25,
+            versionName = "0.8.1",
+            date = "23 déc. 2026",
+            headline = "Retrouver un sommet, fiche plus pratique",
+            improvements = listOf(
+                "🎯 Le sommet choisi est entouré dans la vue ; hors champ, une flèche indique " +
+                    "de quel côté tourner et de combien de degrés",
+                "La fiche défile : tout son contenu est accessible, aussi en paysage",
+                "Lampe et bouton photo masqués quand une fiche est ouverte (ils la recouvraient)",
+                "Toucher le texte de la fiche ne la ferme plus",
+                "Position manuelle : interrupteur sans effet retiré, état actuel indiqué",
+            ),
+        ),
+        AppVersion(
             versionCode = 24,
             versionName = "0.8.0",
             date = "22 déc. 2026",

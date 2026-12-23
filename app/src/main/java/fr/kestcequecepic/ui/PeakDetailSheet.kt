@@ -1,14 +1,17 @@
 package fr.kestcequecepic.ui
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Button
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
@@ -19,10 +22,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import fr.kestcequecepic.core.Accessibility.Access
 import fr.kestcequecepic.core.SacLevel
@@ -52,8 +57,11 @@ fun PeakDetailSheet(
     onToggleFavorite: () -> Unit,
     onCalibrate: () -> Unit,
     onDismiss: () -> Unit,
+    maxHeight: Dp,
     modifier: Modifier = Modifier,
 ) {
+    // Un autre sommet = une fiche lue depuis le début.
+    val scroll = remember(sight.peak.id) { ScrollState(0) }
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -63,7 +71,11 @@ fun PeakDetailSheet(
         contentColor = Color(0xFFE2EDE9),
         shape = RoundedCornerShape(16.dp),
     ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Column(
+            Modifier
+                .heightIn(max = maxHeight)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     sight.displayName,
@@ -87,90 +99,98 @@ fun PeakDetailSheet(
             }
             Spacer(Modifier.height(4.dp))
 
-            DetailRow(
-                "Type",
-                if (sight.peak.kind == PeakKind.SADDLE) "Col" else "Sommet",
-            )
-            DetailRow(
-                "Altitude du sommet",
-                if (sight.peak.eleM > 0) "${fmtInt(sight.peak.eleM)} m" else "—",
-            )
-            DetailRow(
-                "Mon altitude ($myAltSource)",
-                if (myAltM > 1.0) "${fmtInt(myAltM.roundToInt())} m" else "—",
-            )
-            DetailRow(
-                "Dénivelé (sommet − moi)",
-                if (sight.dEleM != 0) "Δ%+d m".format(sight.dEleM) else "—",
-            )
-            DetailRow("Distance à vol d'oiseau", "%.1f km".format(sight.groundDistKm))
-            etaInfo?.let { eta ->
-                // Libellés PRUDENTS (audit v0.7.0) : l'estimation suit la ligne
-                // droite sur un terrain à ~460 m/pixel. Elle ne connaît ni les
-                // sentiers réels, ni les falaises, ni les glaciers.
-                val (accessText, warn) = accessLabel(eta.access, eta.sacLevel, eta.maxSlopeDeg)
-                DetailRow("Accès", accessText, if (warn) Color(0xFFFFC178) else Color.Unspecified)
-                eta.etaText?.let { DetailRow("Temps indicatif (ligne droite)", it) }
-                if (eta.dPlusM > 0 || eta.dMinusM > 0) {
-                    DetailRow(
-                        "Dénivelés (ligne droite)",
-                        "+${eta.dPlusM} m / −${eta.dMinusM} m",
-                    )
+            // Titre, favori et fermeture restent fixes ; le détail défile. Sans cela,
+            // la fin de la fiche était inaccessible en paysage.
+            Column(
+                Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(scroll),
+            ) {
+                cameraAzDeg?.let { camAz ->
+                    val delta = wrap180(sight.azDeg - camAz)
+                    val direction = when {
+                        abs(delta) < 4.0 -> "en face ✓"
+                        delta > 0 -> "→ %d° à droite".format(abs(delta).roundToInt())
+                        else -> "← %d° à gauche".format(abs(delta).roundToInt())
+                    }
+                    DetailRow("Direction de visée", direction)
                 }
-                Text(
-                    "Estimation à vol d'oiseau sur un modèle de terrain grossier : " +
-                        "ce n'est PAS un itinéraire. Vérifiez sur une carte, la météo " +
-                        "et les conditions avant de partir.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFB9C7C4),
-                    modifier = Modifier.padding(top = 2.dp, bottom = 4.dp),
-                )
-            }
-            DetailRow("Azimut", "%.0f° (%s)".format(sight.azDeg, octant(sight.azDeg)))
-            DetailRow("Élévation angulaire", "%+.1f°".format(sight.elDeg))
-            if (sight.occluded) {
                 DetailRow(
-                    "Relief",
-                    when (sight.visibility) {
-                        Visibility.HIDDEN -> "fortement masqué derrière une crête — invisible depuis ici"
-                        Visibility.DIMMED -> "légèrement sous la ligne de crête — probablement masqué"
-                        Visibility.VISIBLE -> "visible"
-                    },
+                    "Type",
+                    if (sight.peak.kind == PeakKind.SADDLE) "Col" else "Sommet",
                 )
-            }
-            // --- Calibration par repère connu ---
-            if (cameraAzDeg != null) {
-                Spacer(Modifier.height(6.dp))
-                Button(
-                    onClick = onCalibrate,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("🎯 Je vise ce repère droit devant — calibrer")
-                }
-                if (calibAzOffsetDeg != 0.0 || calibElOffsetDeg != 0.0) {
+                DetailRow(
+                    "Altitude du sommet",
+                    if (sight.peak.eleM > 0) "${fmtInt(sight.peak.eleM)} m" else "—",
+                )
+                DetailRow(
+                    "Mon altitude ($myAltSource)",
+                    if (myAltM > 1.0) "${fmtInt(myAltM.roundToInt())} m" else "—",
+                )
+                DetailRow(
+                    "Dénivelé (sommet − moi)",
+                    if (sight.dEleM != 0) "Δ%+d m".format(sight.dEleM) else "—",
+                )
+                DetailRow("Distance à vol d'oiseau", "%.1f km".format(sight.groundDistKm))
+                etaInfo?.let { eta ->
+                    // Libellés PRUDENTS (audit v0.7.0) : l'estimation suit la ligne
+                    // droite sur un terrain à ~460 m/pixel. Elle ne connaît ni les
+                    // sentiers réels, ni les falaises, ni les glaciers.
+                    val (accessText, warn) = accessLabel(eta.access, eta.sacLevel, eta.maxSlopeDeg)
+                    DetailRow("Accès", accessText, if (warn) Color(0xFFFFC178) else Color.Unspecified)
+                    eta.etaText?.let { DetailRow("Temps indicatif (ligne droite)", it) }
+                    if (eta.dPlusM > 0 || eta.dMinusM > 0) {
+                        DetailRow(
+                            "Dénivelés (ligne droite)",
+                            "+${eta.dPlusM} m / −${eta.dMinusM} m",
+                        )
+                    }
                     Text(
-                        "Offset de calibration actif : %+.1f° az, %+.1f° élév.".format(
-                            calibAzOffsetDeg,
-                            calibElOffsetDeg,
-                        ),
+                        "Estimation à vol d'oiseau sur un modèle de terrain grossier : " +
+                            "ce n'est PAS un itinéraire. Vérifiez sur une carte, la météo " +
+                            "et les conditions avant de partir.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF7FD4A8),
+                        color = Color(0xFFB9C7C4),
+                        modifier = Modifier.padding(top = 2.dp, bottom = 4.dp),
                     )
                 }
-            }
-            cameraAzDeg?.let { camAz ->
-                val delta = wrap180(sight.azDeg - camAz)
-                val direction = when {
-                    abs(delta) < 4.0 -> "en face ✓"
-                    delta > 0 -> "→ %d° à droite".format(abs(delta).roundToInt())
-                    else -> "← %d° à gauche".format(abs(delta).roundToInt())
+                DetailRow("Azimut", "%.0f° (%s)".format(sight.azDeg, octant(sight.azDeg)))
+                DetailRow("Élévation angulaire", "%+.1f°".format(sight.elDeg))
+                if (sight.occluded) {
+                    DetailRow(
+                        "Relief",
+                        when (sight.visibility) {
+                            Visibility.HIDDEN -> "fortement masqué derrière une crête — invisible depuis ici"
+                            Visibility.DIMMED -> "légèrement sous la ligne de crête — probablement masqué"
+                            Visibility.VISIBLE -> "visible"
+                        },
+                    )
                 }
-                DetailRow("Direction de visée", direction)
+                // --- Calibration par repère connu ---
+                if (cameraAzDeg != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Button(
+                        onClick = onCalibrate,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("🎯 Je vise ce repère droit devant — calibrer")
+                    }
+                    if (calibAzOffsetDeg != 0.0 || calibElOffsetDeg != 0.0) {
+                        Text(
+                            "Offset de calibration actif : %+.1f° az, %+.1f° élév.".format(
+                                calibAzOffsetDeg,
+                                calibElOffsetDeg,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF7FD4A8),
+                        )
+                    }
+                }
+                DetailRow(
+                    "Coordonnées",
+                    "${fmtCoord(sight.peak.latDeg, "N", "S")} · ${fmtCoord(sight.peak.lonDeg, "E", "O")}",
+                )
             }
-            DetailRow(
-                "Coordonnées",
-                "${fmtCoord(sight.peak.latDeg, "N", "S")} · ${fmtCoord(sight.peak.lonDeg, "E", "O")}",
-            )
         }
     }
 }

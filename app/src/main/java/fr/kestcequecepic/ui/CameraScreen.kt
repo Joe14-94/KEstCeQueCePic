@@ -28,6 +28,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,6 +37,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -63,6 +65,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -369,6 +372,13 @@ fun CameraScreen(
     val liveSight = selectedSight?.let { sel ->
         sights.firstOrNull { it.peak.id == sel.peak.id } ?: sel
     }
+    // Le repère choisi est toujours montré, en premier : venu de la recherche, il
+    // peut être hors de la sélection affichée, ou masqué par le relief.
+    val pointed = liveSight?.takeIf { position != null }
+    val shownSights = remember(sights, pointed) {
+        if (pointed == null) sights
+        else listOf(pointed) + sights.filter { it.peak.id != pointed.peak.id }
+    }
     val isCurrentFavorite = liveSight != null &&
         favorites.any { it.id == liveSight!!.peak.id }
 
@@ -449,59 +459,84 @@ fun CameraScreen(
     val tapAngles by rememberUpdatedState(correctedAngles)
     val tapMetrics by rememberUpdatedState(overlayMetrics)
     val tapSelect by rememberUpdatedState(onSelectSight)
+    val tapSights by rememberUpdatedState(shownSights)
+    val tapSelectedId by rememberUpdatedState(pointed?.peak?.id)
 
     Box(
         Modifier
             .fillMaxSize()
             .background(Color(0xFF0B1418))
-            .onSizeChanged { screenSize = it }
-            .pointerInput(Unit) {
-                detectTransformGestures { _, _, gesture, _ ->
-                    zoomRatio = (zoomRatio * gesture).coerceIn(1f, maxZoom)
-                }
-            }
-            .pointerInput(Unit) {
-                detectTapGestures { tap ->
-                    tapSelect(
-                        peakAt(
-                            tap = tap,
-                            w = screenSize.width.toFloat(),
-                            h = screenSize.height.toFloat(),
-                            centerAz = tapAngles.azimuthDeg,
-                            centerEl = -tapAngles.pitchDeg,
-                            sights = sights,
-                            measurer = textMeasurer,
-                            m = tapMetrics,
-                            rollDeg = tapAngles.rollDeg.toFloat(),
-                        ),
-                    )
-                }
-            },
+            .onSizeChanged { screenSize = it },
     ) {
-        if (cameraGranted) {
-            CameraPreview(
-                onReady = { control, physW, physH, focal, capture, cameraMaxZoom ->
-                    cameraControl = control
-                    // Au-delà de cette limite la caméra refuse le zoom, mais les
-                    // étiquettes, elles, s'écartaient quand même.
-                    maxZoom = cameraMaxZoom.coerceIn(1f, 8f)
-                    // Dimensions physiques REELLES du capteur (mm, paysage) :
-                    // servent au calcul du FOV visible apres recadrage FILL_CENTER.
-                    sensorPhysW = physW
-                    sensorPhysH = physH
-                    sensorFocal = focal
-                    imageCapture = capture
+        // Gestes sur ce calque de FOND seulement : posés sur le parent, ils recevaient
+        // aussi les appuis faits sur la fiche, qui se fermait ou changeait de sommet.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, _, gesture, _ ->
+                        zoomRatio = (zoomRatio * gesture).coerceIn(1f, maxZoom)
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures { tap ->
+                        tapSelect(
+                            peakAt(
+                                tap = tap,
+                                w = screenSize.width.toFloat(),
+                                h = screenSize.height.toFloat(),
+                                centerAz = tapAngles.azimuthDeg,
+                                centerEl = -tapAngles.pitchDeg,
+                                sights = tapSights,
+                                measurer = textMeasurer,
+                                m = tapMetrics,
+                                rollDeg = tapAngles.rollDeg.toFloat(),
+                                selectedId = tapSelectedId,
+                            ),
+                        )
+                    }
                 },
+        ) {
+            if (cameraGranted) {
+                CameraPreview(
+                    onReady = { control, physW, physH, focal, capture, cameraMaxZoom ->
+                        cameraControl = control
+                        // Au-delà de cette limite la caméra refuse le zoom, mais les
+                        // étiquettes, elles, s'écartaient quand même.
+                        maxZoom = cameraMaxZoom.coerceIn(1f, 8f)
+                        // Dimensions physiques REELLES du capteur (mm, paysage) :
+                        // servent au calcul du FOV visible apres recadrage FILL_CENTER.
+                        sensorPhysW = physW
+                        sensorPhysH = physH
+                        sensorFocal = focal
+                        imageCapture = capture
+                    },
+                )
+            }
+            PeakOverlay(
+                angles = correctedAngles,
+                sights = shownSights,
+                textMeasurer = textMeasurer,
+                metrics = overlayMetrics,
+                horizon = horizon,
+                trails = trails,
+                selectedId = pointed?.peak?.id,
             )
         }
-        PeakOverlay(
-            angles = correctedAngles,
-            sights = sights,
-            textMeasurer = textMeasurer,
-            metrics = overlayMetrics,
-            horizon = horizon,
-            trails = trails,
-        )
+        pointed?.let { target ->
+            val guide = peakGuide(
+                w = screenSize.width.toFloat(),
+                h = screenSize.height.toFloat(),
+                hFovDeg = overlayMetrics.hFovDeg,
+                vFovDeg = overlayMetrics.vFovDeg,
+                centerAzDeg = correctedAngles.azimuthDeg,
+                centerElDeg = -correctedAngles.pitchDeg,
+                rollDeg = correctedAngles.rollDeg,
+                azDeg = target.azDeg,
+                elDeg = target.elDeg,
+            )
+            if (guide != null) PeakGuideChip(guide, target.displayName, isLandscape)
+        }
         StatusOverlay(
             position = position,
             locationGranted = locationGranted,
@@ -546,9 +581,9 @@ fun CameraScreen(
             }
             // Élévation courante de la visée (avant correction de calibration).
             val cameraElDeg = -angles.pitchDeg
-            // En paysage, la fiche ne couvre que 65 % de la largeur pour
-            // laisser la vue camera lisible.
-            val sheetWidth = if (isLandscape) Modifier.fillMaxWidth(0.65f) else Modifier
+            // En paysage, la fiche occupe la moitié gauche : le centre de visée et
+            // la moitié droite de la vue restent libres.
+            val sheetWidth = if (isLandscape) Modifier.fillMaxWidth(0.5f) else Modifier
             PeakDetailSheet(
                 sight = sel,
                 myAltM = position?.altM ?: 0.0,
@@ -569,10 +604,15 @@ fun CameraScreen(
                     ).show()
                 },
                 onDismiss = { onSelectSight(null) },
-                modifier = Modifier.align(Alignment.BottomCenter).then(sheetWidth),
+                maxHeight = (configuration.screenHeightDp * if (isLandscape) 0.7f else 0.45f).dp,
+                modifier = Modifier
+                    .align(if (isLandscape) Alignment.BottomStart else Alignment.BottomCenter)
+                    .then(sheetWidth),
             )
         }
-        if (cameraGranted) {
+        // Fiche ouverte : ces boutons se dessinaient par-dessus, et un appui en bas
+        // de la fiche prenait une photo.
+        if (cameraGranted && liveSight == null) {
             // Lampe torche (usage nuit / bivouac)
             Surface(
                 modifier = Modifier
@@ -611,6 +651,42 @@ fun CameraScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+/** Pastille au bord de l'écran : de quel côté tourner pour trouver le repère choisi. */
+@Composable
+private fun BoxScope.PeakGuideChip(guide: PeakGuide, name: String, isLandscape: Boolean) {
+    // En paysage, la moitié gauche est occupée par la fiche.
+    val leftX = if (isLandscape) 0.15f else -1f
+    val midX = if (isLandscape) 0.5f else 0f
+    val (alignment, text) = when (guide.side) {
+        GuideSide.LEFT -> BiasAlignment(leftX, -0.4f) to "←  ${guide.deg}°"
+        GuideSide.RIGHT -> BiasAlignment(1f, -0.4f) to "${guide.deg}°  →"
+        GuideSide.UP -> BiasAlignment(midX, -0.4f) to "↑  ${guide.deg}°"
+        GuideSide.DOWN -> BiasAlignment(midX, -0.4f) to "↓  ${guide.deg}°"
+    }
+    Surface(
+        modifier = Modifier
+            .align(alignment)
+            .padding(horizontal = 12.dp)
+            .widthIn(max = 180.dp),
+        color = Color(0xE6FFC178),
+        contentColor = Color(0xFF1B1200),
+        shape = RoundedCornerShape(10.dp),
+    ) {
+        Column(
+            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(text, style = MaterialTheme.typography.titleMedium)
+            Text(
+                name,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
         }
     }
 }
