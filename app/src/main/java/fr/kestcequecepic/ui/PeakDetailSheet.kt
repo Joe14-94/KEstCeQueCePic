@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,6 +57,8 @@ fun PeakDetailSheet(
     favorite: Boolean,
     onToggleFavorite: () -> Unit,
     onCalibrate: () -> Unit,
+    canCalibrate: Boolean,
+    onViewFromHere: () -> Unit,
     onDismiss: () -> Unit,
     maxHeight: Dp,
     modifier: Modifier = Modifier,
@@ -166,8 +169,14 @@ fun PeakDetailSheet(
                         },
                     )
                 }
+                OutlinedButton(
+                    onClick = onViewFromHere,
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                ) {
+                    Text("Voir le panorama depuis ici")
+                }
                 // --- Calibration par repère connu ---
-                if (cameraAzDeg != null) {
+                if (cameraAzDeg != null && canCalibrate) {
                     Spacer(Modifier.height(6.dp))
                     Button(
                         onClick = onCalibrate,

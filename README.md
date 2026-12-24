@@ -16,6 +16,7 @@ Identifiez les sommets autour de vous — **hors-ligne, zéro traceur**, dans l'
 
 ## Fonctions
 - Vue caméra : sommets, cols, ligne de crête et sentiers proches, en portrait et en paysage.
+- Panorama dessiné, orienté au doigt, depuis sa position ou n'importe quel sommet.
 - Fiche : altitude, distance, accès d'après les sentiers cotés, temps indicatif, calibration.
 - Recherche par nom, favoris et points personnels, import et export GPX.
 - Photo avec étiquettes ; position manuelle pour préparer une sortie.

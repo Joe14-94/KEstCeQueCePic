@@ -72,6 +72,25 @@ class HorizonComputerTest {
     }
 
     @Test
+    fun `depuis un sommet, un repere tres en contrebas n est pas masque`() {
+        // Sommet isolé de 3000 m au-dessus d'une plaine à 0 m ; repère de 500 m à 5 km (-27°).
+        val p = HorizonComputer.computeProfile({ _, _ -> 0.0 }, 45.0, 6.0, 3000.0)
+        val target = Math.toDegrees(HorizonComputer.apparentElevationRad(500.0, 3000.0, 5_000.0))
+        assertTrue(p.maxBeforeDeg(0.0, 5_000.0) < target)
+    }
+
+    @Test
+    fun `silhouettes emboitees, de la plus proche a la crete`() {
+        val p = HorizonComputer.computeProfile(
+            { lat, _ -> ((lat - 45.0) * 20_000.0).coerceIn(0.0, 3000.0) }, 45.0, 6.0, 500.0,
+        )
+        val layers = p.layers(10)
+        assertEquals(10, layers.size)
+        for (i in 1 until layers.size) for (a in layers[i].indices) assertTrue(layers[i][a] >= layers[i - 1][a])
+        for (a in p.line.indices) assertEquals(p.line[a], layers.last()[a], 1e-5f)
+    }
+
+    @Test
     fun `angleAt reboucle les azimuts`() {
         val h = FloatArray(HorizonComputer.AZ_COUNT) { it.toFloat() }
         assertEquals(h[0], HorizonComputer.angleAt(h, 360.0))

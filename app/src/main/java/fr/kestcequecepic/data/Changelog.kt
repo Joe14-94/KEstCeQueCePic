@@ -29,6 +29,21 @@ object Changelog {
 
     val versions: List<AppVersion> = listOf(
         AppVersion(
+            versionCode = 26,
+            versionName = "0.9.0",
+            date = "24 déc. 2026",
+            headline = "Panorama au doigt, vue depuis n'importe quel sommet",
+            improvements = listOf(
+                "🏔 Bouton « Panorama » : relief dessiné, orienté au doigt, sans caméra ni " +
+                    "boussole — pour préparer une sortie chez soi",
+                "« Voir le panorama depuis ici » dans la fiche d'un sommet et dans vos points",
+                "Position manuelle : recherche d'un sommet ou d'un col par son nom",
+                "En panorama, choisir un sommet dans la liste tourne la vue vers lui",
+                "Depuis un sommet, les repères situés nettement en contrebas ne sont plus " +
+                    "considérés à tort comme masqués",
+            ),
+        ),
+        AppVersion(
             versionCode = 25,
             versionName = "0.8.1",
             date = "23 déc. 2026",

@@ -16,6 +16,7 @@ import fr.kestcequecepic.core.GeoMath
 import fr.kestcequecepic.core.HorizonComputer
 import fr.kestcequecepic.core.LocationTracker
 import fr.kestcequecepic.core.OrientationAngles
+import fr.kestcequecepic.core.PanoramaView
 import fr.kestcequecepic.core.Position
 import fr.kestcequecepic.core.ReleaseInfo
 import fr.kestcequecepic.core.SacLevel
@@ -60,6 +61,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -787,6 +789,52 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         .map { it?.profile?.line }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(10_000), null)
 
+    /** Silhouettes emboîtées du relief, pour le panorama dessiné (proche -> lointain). */
+    val reliefLayers: StateFlow<List<FloatArray>> = horizonView
+        .map { it?.profile?.layers(RELIEF_LAYERS) ?: emptyList() }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(10_000), emptyList())
+
+    // --- Panorama dessiné, orienté au doigt (sans caméra ni boussole) ---
+
+    private val _panorama = MutableStateFlow<PanoramaView?>(null)
+
+    /** Vue du panorama, ou null quand l'écran montre la caméra. */
+    val panorama: StateFlow<PanoramaView?> = _panorama.asStateFlow()
+
+    /** Passe de la caméra au panorama sans changer de direction. */
+    fun enterPanorama(azDeg: Double, elDeg: Double) {
+        _panorama.value = PanoramaView(azDeg, elDeg.coerceIn(-PanoramaView.MAX_EL_DEG, PanoramaView.MAX_EL_DEG))
+    }
+
+    fun leavePanorama() {
+        _panorama.value = null
+    }
+
+    fun dragPanorama(dxPx: Float, dyPx: Float, zoomBy: Float, w: Float, h: Float) {
+        _panorama.update { it?.dragged(dxPx, dyPx, zoomBy, w, h) }
+    }
+
+    fun aimPanorama(azDeg: Double, elDeg: Double) {
+        _panorama.update { it?.aimedAt(azDeg, elDeg) }
+    }
+
+    /** « Voir depuis ici » : position simulée à cet endroit, et panorama. */
+    fun viewFrom(lat: Double, lon: Double, eleM: Double, placeName: String?) {
+        setManualPosition(true, lat, lon, eleM.toFloat())
+        _panorama.value = PanoramaView(cameraAzimuthDeg.value ?: 0.0, 0.0, placeName = placeName)
+    }
+
+    /** Fin de simulation : GPS et caméra. La position saisie reste enregistrée. */
+    fun backToGps() {
+        leavePanorama()
+        viewModelScope.launch {
+            runCatching {
+                getApplication<Application>().settingsStore.edit { it[SettingsKeys.MANUAL_ENABLED] = false }
+            }
+        }
+    }
+
     /** Points lointains bruts : relus seulement après ~2 km de déplacement. */
     private class FarCache(val source: PeakSource, val lat: Double, val lon: Double, val points: FarPoints)
 
@@ -880,6 +928,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }.map { it.toSight(pos, nameLang) }
 
         return pool
+            // Le repère où l'on se tient n'a pas de direction.
+            .filter { it.groundDistKm > HERE_KM }
             .map { it.withVisibility(horizon) }
             // Ordre d'importance pour l'affichage : favoris et points perso d'abord
             // (l'utilisateur les a choisis), puis altitude.
@@ -1069,6 +1119,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private const val TRAIL_REQUERY_M = 500.0
         private const val DISTURBANCE_THRESHOLD_MICRO_T = 15.0
         private const val FAR_REQUERY_KM = 2.0
+        private const val RELIEF_LAYERS = 24
+        private const val HERE_KM = 0.03
 
         /** Sommets lointains gardés par secteur de 10°, selon la densité choisie. */
         private val FAR_PER_SECTOR = intArrayOf(3, 6, 10)

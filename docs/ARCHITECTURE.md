@@ -25,6 +25,9 @@
 6. **Projection** — `ScreenProjection` (perspective) avec le champ réellement visible
    (`VisibleFov`), partagée par l'écran, le test de tap et la photo.
 
+Panorama : `core/PanoramaView` remplace les capteurs et la caméra par une direction réglée au
+doigt ; `Profile.layers` donne les silhouettes emboîtées que `PeakOverlay` peint.
+
 Les étapes 3 à 5 ne sont refaites que si la position change ; l'étape 6 à chaque mesure
 des capteurs (30 Hz au plus).
 

@@ -162,7 +162,7 @@ fun PoiListScreen(vm: AppViewModel, onBack: () -> Unit, onGoCamera: () -> Unit) 
                                 }
                             },
                             onSetPosition = {
-                                vm.setManualPosition(true, fav.latDeg, fav.lonDeg, fav.eleM.toFloat())
+                                vm.viewFrom(fav.latDeg, fav.lonDeg, fav.eleM.toDouble(), fav.name)
                                 onGoCamera()
                             },
                         )
@@ -229,11 +229,11 @@ private fun PoiRow(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        // Raccourci direct : active la position manuelle à ce POI.
+        // Raccourci direct : panorama simulé depuis ce point.
         IconButton(onClick = onSetPosition) {
             Icon(
                 Icons.Filled.MyLocation,
-                contentDescription = "S'y positionner (position manuelle)",
+                contentDescription = "Voir le panorama depuis ce point",
                 tint = Color(0xFF6EC1FF),
             )
         }

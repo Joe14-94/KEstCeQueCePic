@@ -9,8 +9,11 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
@@ -261,6 +264,7 @@ fun PeakOverlay(
     horizon: FloatArray? = null,
     trails: List<fr.kestcequecepic.core.ProjectedTrail> = emptyList(),
     selectedId: Long? = null,
+    reliefLayers: List<FloatArray>? = null, // non null = panorama dessiné, sans caméra
     modifier: Modifier = Modifier,
 ) {
     // Un Canvas est muet pour un lecteur d'écran : on renvoie vers la liste, accessible.
@@ -293,8 +297,10 @@ fun PeakOverlay(
         val m = metrics
         val proj = ScreenProjection(w, h, m.hFovDeg, m.vFovDeg, centerAz, centerEl)
 
-        // --- Ligne d'horizon (elevation 0 deg) : droite en perspective ---
         val horizonY = if (proj.project(centerAz, 0.0)) proj.y else Float.NaN
+        reliefLayers?.let { drawPanorama(it, proj, horizonY) }
+
+        // --- Ligne d'horizon (elevation 0 deg) : droite en perspective ---
         if (horizonY in -80f..(h + 80f)) {
             drawLine(
                 color = Color.White.copy(alpha = 0.22f),
@@ -358,7 +364,7 @@ fun PeakOverlay(
                     lineTo(pts[0], h * 2f)
                     close()
                 }
-                drawPath(path = mass, color = Color(0x14000000))
+                if (reliefLayers == null) drawPath(path = mass, color = Color(0x14000000))
                 drawPath(
                     path = stroke,
                     color = Color(0x73FFFFFF),
@@ -473,8 +479,8 @@ fun PeakOverlay(
             )
         }
 
-        // --- Reticule central ---
-        drawCircle(
+        // --- Reticule central (caméra seulement : en panorama, rien à viser) ---
+        if (reliefLayers == null) drawCircle(
             color = Color.White.copy(alpha = 0.7f),
             radius = 5.dp.toPx(),
             center = Offset(w / 2f, h / 2f),
@@ -484,6 +490,37 @@ fun PeakOverlay(
     }
 }
 
+
+private val SKY_TOP = Color(0xFF2B5570)
+private val SKY_HORIZON = Color(0xFFC3D6DE)
+private val RELIEF_FAR = Color(0xFF9DB4C0)
+private val RELIEF_NEAR = Color(0xFF2A3F38)
+
+/** Ciel puis silhouettes du relief, de la plus lointaine (brumeuse) à la plus proche. */
+private fun DrawScope.drawPanorama(layers: List<FloatArray>, proj: ScreenProjection, horizonY: Float) {
+    val w = size.width
+    val h = size.height
+    val skyEnd = if (horizonY.isNaN()) h else horizonY
+    drawRect(
+        Brush.verticalGradient(
+            listOf(SKY_TOP, SKY_HORIZON),
+            startY = skyEnd - h * 0.6f,
+            endY = skyEnd,
+        ),
+    )
+    val path = Path()
+    for (i in layers.indices.reversed()) {
+        val pts = proj.ridge(layers[i])
+        if (pts.size < 4) continue
+        path.rewind()
+        path.moveTo(pts[0], pts[1])
+        for (k in 2 until pts.size step 2) path.lineTo(pts[k], pts[k + 1])
+        path.lineTo(max(pts[pts.size - 2], w), h * 3f)
+        path.lineTo(min(pts[0], 0f), h * 3f)
+        path.close()
+        drawPath(path, lerp(RELIEF_NEAR, RELIEF_FAR, i / (layers.size - 1f).coerceAtLeast(1f)))
+    }
+}
 
 /**
  * Trace un sentier projeté, à l'écran comme sur la photo. Le tracé est COUPÉ (et

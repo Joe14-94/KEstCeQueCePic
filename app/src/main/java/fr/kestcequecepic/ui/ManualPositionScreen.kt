@@ -18,6 +18,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -25,6 +26,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +36,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.kestcequecepic.AppViewModel
+import fr.kestcequecepic.data.PeakSight
+import kotlinx.coroutines.delay
 
 /**
  * Position manuelle : simuler la vue depuis n'importe quel point
@@ -54,6 +58,21 @@ fun ManualPositionScreen(vm: AppViewModel, onBack: () -> Unit) {
         mutableStateOf(position?.altM?.takeIf { it != 0.0 }?.let { fmt0(it) } ?: "")
     }
     var waypointName by remember { mutableStateOf("") }
+
+    // Recherche par nom : évite de devoir connaître les coordonnées.
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<PeakSight>>(emptyList()) }
+    var searched by remember { mutableStateOf(false) }
+    LaunchedEffect(query) {
+        searched = false
+        if (query.isBlank()) {
+            results = emptyList()
+        } else {
+            delay(200) // une recherche par pause de frappe, pas par lettre
+            results = vm.searchSights(query).take(6)
+            searched = query.trim().length >= 2
+        }
+    }
 
     // POI perso enregistrés : choisir un point existant remplit les champs.
     val favorites by vm.favorites.collectAsStateWithLifecycle()
@@ -86,6 +105,32 @@ fun ManualPositionScreen(vm: AppViewModel, onBack: () -> Unit) {
                 "Simulez la vue depuis n'importe quel point pour préparer une course, " +
                     "même sans jamais vous déplacer.",
             )
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = { Text("Chercher un sommet ou un col") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+            results.forEach { sight ->
+                TextButton(
+                    onClick = {
+                        lat = fmt5(sight.peak.latDeg)
+                        lon = fmt5(sight.peak.lonDeg)
+                        alt = if (sight.peak.eleM > 0) sight.peak.eleM.toString() else ""
+                        waypointName = sight.displayName
+                        query = ""
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        sight.displayName +
+                            (if (sight.peak.eleM > 0) " · ${sight.peak.eleM} m" else "") +
+                            (if (sight.groundDistKm > 0) " · à %.0f km".format(sight.groundDistKm) else ""),
+                    )
+                }
+            }
+            if (searched && results.isEmpty()) Text("Aucun sommet ni col trouvé.")
             OutlinedTextField(
                 value = lat,
                 onValueChange = { lat = it },
@@ -175,6 +220,22 @@ fun ManualPositionScreen(vm: AppViewModel, onBack: () -> Unit) {
 
             Button(
                 onClick = {
+                    vm.viewFrom(
+                        parsedLat ?: 0.0,
+                        parsedLon ?: 0.0,
+                        parsedAlt,
+                        waypointName.ifBlank { null },
+                    )
+                    onBack()
+                },
+                enabled = valid,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Voir le panorama depuis ce point")
+            }
+            OutlinedButton(
+                onClick = {
+                    vm.leavePanorama()
                     vm.setManualPosition(
                         true,
                         parsedLat ?: 0.0,
@@ -184,13 +245,14 @@ fun ManualPositionScreen(vm: AppViewModel, onBack: () -> Unit) {
                     onBack()
                 },
                 enabled = valid,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Utiliser cette position")
+                Text("Garder la caméra avec cette position")
             }
             if (isManual) {
                 TextButton(
                     onClick = {
-                        vm.setManualPosition(false, parsedLat ?: 0.0, parsedLon ?: 0.0, 0f)
+                        vm.backToGps()
                         onBack()
                     },
                 ) {

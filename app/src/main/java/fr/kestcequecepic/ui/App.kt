@@ -69,11 +69,12 @@ fun KApp() {
         // Bouton RETOUR d'Android (audit v0.7.0 : il quittait l'app depuis
         // n'importe quel écran). Retour = écran parent ; sur la caméra, il
         // ferme d'abord la fiche ouverte, puis laisse le système quitter.
-        BackHandler(enabled = screen != Screen.Camera || selectedSight != null) {
-            if (screen == Screen.Camera) {
-                selectedSight = null
-            } else {
-                screen = parentOf(screen)
+        val panorama by vm.panorama.collectAsStateWithLifecycle()
+        BackHandler(enabled = screen != Screen.Camera || selectedSight != null || panorama != null) {
+            when {
+                screen != Screen.Camera -> screen = parentOf(screen)
+                selectedSight != null -> selectedSight = null
+                else -> vm.leavePanorama()
             }
         }
 

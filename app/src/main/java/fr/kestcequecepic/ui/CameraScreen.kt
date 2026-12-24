@@ -27,12 +27,14 @@ import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -336,11 +338,15 @@ fun CameraScreen(
         settings.compassOffsetDeg,
     )
     // L'offset vertical de calibration décale le tangage : centerEl = -(pitch - calibEl).
-    val correctedAngles = OrientationAngles(
+    // En panorama, c'est le doigt qui oriente la vue, pas les capteurs.
+    val panorama by vm.panorama.collectAsStateWithLifecycle()
+    val inPanorama = panorama != null
+    val correctedAngles = panorama?.let { OrientationAngles(it.azDeg, -it.elDeg, 0.0) } ?: OrientationAngles(
         trueAzimuth,
         angles.pitchDeg - settings.calibElOffsetDeg,
         angles.rollDeg,
     )
+    val reliefLayers = if (inPanorama) vm.reliefLayers.collectAsStateWithLifecycle().value else null
 
     // FOV REELLEMENT visible a l'ecran : le PreviewView est en FILL_CENTER, il
     // recadre l'image capteur — en portrait on ne voit que ~34% de la largeur
@@ -363,8 +369,13 @@ fun CameraScreen(
             )
         }
     }
-    val overlayMetrics = remember(metrics, effectiveHfovDeg, effectiveVfovDeg) {
-        metrics.copy(hFovDeg = effectiveHfovDeg, vFovDeg = effectiveVfovDeg)
+    val panoramaFov = panorama
+        ?.takeIf { screenSize.width > 0 && screenSize.height > 0 }
+        ?.fovDeg(screenSize.width.toFloat(), screenSize.height.toFloat())
+    val shownHfovDeg = panoramaFov?.first ?: effectiveHfovDeg
+    val shownVfovDeg = panoramaFov?.second ?: effectiveVfovDeg
+    val overlayMetrics = remember(metrics, shownHfovDeg, shownVfovDeg) {
+        metrics.copy(hFovDeg = shownHfovDeg, vFovDeg = shownVfovDeg)
     }
 
     // Fiche « vivante » : si le sommet selectionne est encore visible,
@@ -474,8 +485,15 @@ fun CameraScreen(
             Modifier
                 .fillMaxSize()
                 .pointerInput(Unit) {
-                    detectTransformGestures { _, _, gesture, _ ->
-                        zoomRatio = (zoomRatio * gesture).coerceIn(1f, maxZoom)
+                    detectTransformGestures { _, pan, gesture, _ ->
+                        if (vm.panorama.value != null) {
+                            vm.dragPanorama(
+                                pan.x, pan.y, gesture,
+                                screenSize.width.toFloat(), screenSize.height.toFloat(),
+                            )
+                        } else {
+                            zoomRatio = (zoomRatio * gesture).coerceIn(1f, maxZoom)
+                        }
                     }
                 }
                 .pointerInput(Unit) {
@@ -497,7 +515,7 @@ fun CameraScreen(
                     }
                 },
         ) {
-            if (cameraGranted) {
+            if (cameraGranted && !inPanorama) {
                 CameraPreview(
                     onReady = { control, physW, physH, focal, capture, cameraMaxZoom ->
                         cameraControl = control
@@ -510,6 +528,8 @@ fun CameraScreen(
                         sensorPhysH = physH
                         sensorFocal = focal
                         imageCapture = capture
+                        // Caméra rouverte (retour du panorama) : elle repart à ×1.
+                        control?.setZoomRatio(zoomRatio)
                     },
                 )
             }
@@ -521,10 +541,11 @@ fun CameraScreen(
                 horizon = horizon,
                 trails = trails,
                 selectedId = pointed?.peak?.id,
+                reliefLayers = reliefLayers,
             )
         }
-        pointed?.let { target ->
-            val guide = peakGuide(
+        val guide = pointed?.let { target ->
+            peakGuide(
                 w = screenSize.width.toFloat(),
                 h = screenSize.height.toFloat(),
                 hFovDeg = overlayMetrics.hFovDeg,
@@ -535,19 +556,24 @@ fun CameraScreen(
                 azDeg = target.azDeg,
                 elDeg = target.elDeg,
             )
-            if (guide != null) PeakGuideChip(guide, target.displayName, isLandscape)
         }
+        // Panorama : la vue se tourne seule vers le repère choisi dans la liste.
+        LaunchedEffect(pointed?.peak?.id, inPanorama, screenSize) {
+            if (inPanorama && guide != null && pointed != null) vm.aimPanorama(pointed.azDeg, pointed.elDeg)
+        }
+        if (guide != null && pointed != null) PeakGuideChip(guide, pointed.displayName, isLandscape)
         StatusOverlay(
             position = position,
             locationGranted = locationGranted,
             gpsEnabled = gpsEnabled,
-            compassDisturbed = compassDisturbed,
-            compassNeedsCalibration = compassNeedsCalibration,
+            // Le panorama n'utilise pas la boussole : ses alertes n'y ont pas de sens.
+            compassDisturbed = compassDisturbed && !inPanorama,
+            compassNeedsCalibration = compassNeedsCalibration && !inPanorama,
             dataSource = dataSource,
-            hasOrientationSensor = vm.hasOrientationSensor,
-            hasAbsoluteNorth = vm.hasAbsoluteNorth,
-            compassBlocked = vm.compassBlocked,
-            cameraAzDeg = if (position != null) trueAzimuth else null,
+            hasOrientationSensor = vm.hasOrientationSensor || inPanorama,
+            hasAbsoluteNorth = vm.hasAbsoluteNorth || inPanorama,
+            compassBlocked = vm.compassBlocked && !inPanorama,
+            cameraAzDeg = if (position != null) correctedAngles.azimuthDeg else null,
             isLandscape = isLandscape,
             powerSave = powerSave,
             wmmExpired = wmmExpired,
@@ -556,7 +582,8 @@ fun CameraScreen(
             onPeakList = onPeakList,
             onSettings = onSettings,
         )
-        if (zoomRatio > 1.01f) {
+        val shownZoom = panorama?.zoom ?: zoomRatio
+        if (shownZoom > 1.01f) {
             Surface(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -567,7 +594,7 @@ fun CameraScreen(
                 shape = RoundedCornerShape(8.dp),
             ) {
                 Text(
-                    "zoom ×%.1f".format(zoomRatio),
+                    "zoom ×%.1f".format(shownZoom),
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
                     style = MaterialTheme.typography.labelSmall,
                 )
@@ -588,7 +615,12 @@ fun CameraScreen(
                 sight = sel,
                 myAltM = position?.altM ?: 0.0,
                 myAltSource = altSource,
-                cameraAzDeg = if (position != null) trueAzimuth else null,
+                cameraAzDeg = if (position != null) correctedAngles.azimuthDeg else null,
+                canCalibrate = !inPanorama,
+                onViewFromHere = {
+                    vm.viewFrom(sel.peak.latDeg, sel.peak.lonDeg, sel.peak.eleM.toDouble(), sel.displayName)
+                    onSelectSight(null)
+                },
                 cameraElDeg = cameraElDeg,
                 calibAzOffsetDeg = settings.calibAzOffsetDeg,
                 calibElOffsetDeg = settings.calibElOffsetDeg,
@@ -612,7 +644,29 @@ fun CameraScreen(
         }
         // Fiche ouverte : ces boutons se dessinaient par-dessus, et un appui en bas
         // de la fiche prenait une photo.
-        if (cameraGranted && liveSight == null) {
+        if (liveSight == null) {
+            if (inPanorama) {
+                PanoramaBar(
+                    placeName = panorama?.placeName,
+                    simulated = position?.isManual == true,
+                    onCamera = { vm.leavePanorama() },
+                    onBackToGps = { vm.backToGps() },
+                )
+            } else {
+                PillButton(
+                    text = "Panorama",
+                    onClick = {
+                        torchOn = false // la caméra se ferme, la lampe avec elle
+                        vm.enterPanorama(correctedAngles.azimuthDeg, -correctedAngles.pitchDeg)
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
+                        .padding(end = 16.dp, bottom = 20.dp),
+                )
+            }
+        }
+        if (cameraGranted && liveSight == null && !inPanorama) {
             // Lampe torche (usage nuit / bivouac)
             Surface(
                 modifier = Modifier
@@ -651,6 +705,57 @@ fun CameraScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 48.dp),
+        color = Color(0xCC0F1B20),
+        contentColor = Color(0xFFE2EDE9),
+        shape = RoundedCornerShape(24.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
+            Text(text, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+/** Bas de l'écran en panorama : lieu simulé, retour au GPS ou à la caméra. */
+@Composable
+private fun BoxScope.PanoramaBar(
+    placeName: String?,
+    simulated: Boolean,
+    onCamera: () -> Unit,
+    onBackToGps: () -> Unit,
+) {
+    Column(
+        Modifier
+            .align(Alignment.BottomCenter)
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Surface(
+            color = Color(0xCC0F1B20),
+            contentColor = Color(0xFFE2EDE9),
+            shape = RoundedCornerShape(8.dp),
+        ) {
+            Text(
+                if (placeName != null) "Vue depuis $placeName" else "Glissez le doigt pour tourner",
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (simulated) PillButton("Revenir au GPS", onBackToGps)
+            PillButton("Caméra", onCamera)
         }
     }
 }
@@ -727,8 +832,10 @@ private fun CameraPreview(
 
     // AUTONOMIE : la camera se detache quand on quitte cet ecran — sinon
     // le capteur photo et le flux preview restent actifs sur Réglages/À propos.
+    val closed = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     DisposableEffect(Unit) {
         onDispose {
+            closed.set(true)
             runCatching { boundProvider?.unbindAll() }
         }
     }
@@ -739,7 +846,8 @@ private fun CameraPreview(
         val providerFuture = ProcessCameraProvider.getInstance(context)
         providerFuture.addListener(
             {
-                runCatching {
+                // Aperçu déjà quitté : ne pas rallumer la caméra derrière un autre écran.
+                if (!closed.get()) runCatching {
                     val provider = providerFuture.get()
                     boundProvider = provider
                     val preview = Preview.Builder()

@@ -27,7 +27,9 @@ object HorizonComputer {
     private const val D_START = 900.0 // m
     private const val D_GROWTH = 1.02 // 1.035 donnait un pas de ~10 km à 300 km
     private const val D_MAX = 300_000.0
-    private const val BEST_INIT = -0.15 // rad (~ -8.6°, sous l'horizon marin)
+    // Sous tout relief possible. À -8,6° (avant v0.9.0), un repère vu plus bas depuis
+    // un sommet passait pour masqué alors que rien n'était devant lui.
+    private const val BEST_INIT = -1.5 // rad
 
     /** Hauteur de l'œil au-dessus du sol (m) — le point de vue reel. */
     const val EYE_HEIGHT_M = 1.6
@@ -94,6 +96,25 @@ object HorizonComputer {
             val rad = cumMax[i0][k] * (1.0 - frac) + cumMax[(i0 + 1) % AZ_COUNT][k] * frac
             return Math.toDegrees(rad)
         }
+
+        /**
+         * Relief franchi à des distances croissantes : des silhouettes emboîtées (radians
+         * par azimut), de la plus PROCHE à la plus lointaine. Peintes de la plus lointaine
+         * à la plus proche, elles font ressortir les crêtes situées devant l'horizon.
+         */
+        fun layers(count: Int): List<FloatArray> {
+            val steps = cumMax[0].size
+            return (1..count).map { n ->
+                val k = (steps * n / count - 1).coerceIn(0, steps - 1)
+                smooth(FloatArray(AZ_COUNT) { cumMax[it][k] })
+            }
+        }
+    }
+
+    private fun smooth(raw: FloatArray): FloatArray = FloatArray(AZ_COUNT) { i ->
+        var sum = 0f
+        for (o in -SMOOTH_RADIUS..SMOOTH_RADIUS) sum += raw[(i + o + AZ_COUNT) % AZ_COUNT]
+        sum / (2 * SMOOTH_RADIUS + 1)
     }
 
     private const val OWN_SLOPE_M = 800.0
@@ -145,18 +166,7 @@ object HorizonComputer {
         }
         // Lissage du profil : le relief reel est lisse a l'oeil ; le brut
         // produisait des dents de scie visibles (retour terrain v0.4.x).
-        if (SMOOTH_RADIUS > 0) {
-            val smoothed = FloatArray(AZ_COUNT)
-            for (i in 0 until AZ_COUNT) {
-                var sum = 0f
-                for (o in -SMOOTH_RADIUS..SMOOTH_RADIUS) {
-                    sum += horizon[(i + o + AZ_COUNT) % AZ_COUNT]
-                }
-                smoothed[i] = sum / (2 * SMOOTH_RADIUS + 1)
-            }
-            return Profile(smoothed, cumMax)
-        }
-        return Profile(horizon, cumMax)
+        return Profile(smooth(horizon), cumMax)
     }
 
     /** Angle d'horizon au bac le plus proche pour un azimut (deg). */
